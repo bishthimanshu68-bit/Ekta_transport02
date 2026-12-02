@@ -336,7 +336,7 @@ const pumpNorm=v=>String(v||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
 function validLocalDate(y,m,d,h,mi,s){const x=new Date(y,m-1,d,h,mi,s);return x.getFullYear()===y&&x.getMonth()===m-1&&x.getDate()===d&&x.getHours()===h&&x.getMinutes()===mi&&x.getSeconds()===s?x.getTime():NaN}
 function parseHPTime(v){const s=String(v||'').trim();let m=s.match(/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})[ ,T]+(\d{1,2}):(\d{2})(?::(\d{2}))?/);if(!m)return NaN;return validLocalDate(+m[3],+m[2],+m[1],+m[4],+m[5],+(m[6]||0))}
 // Flexible WhatsApp timestamp reader: US/Indian dates, ISO, month names, 12/24-hour clock,
-// optional seconds, 2/4-digit years and common separators. Ambiguous numeric dates never guessed.
+// optional seconds, 2/4-digit years and common separators. Ambiguous numeric dates checked against HPCL candidates.
 const waMonthNames={JAN:1,FEB:2,MAR:3,APR:4,MAY:5,JUN:6,JUL:7,AUG:8,SEP:9,OCT:10,NOV:11,DEC:12};
 function waStampParts(raw){
  const s=String(raw||'').replace(/[\u200e\u200f\u202a-\u202e]/g,'').replace(/\u00a0/g,' ').trim();
@@ -368,13 +368,13 @@ function waDateOrder(){
  }
  return us&&!indian?'MDY':indian&&!us?'DMY':null;
 }
-function parseWATime(v){
- const p=waStampParts(v);if(!p)return NaN;
- if(p.explicit)return validLocalDate(p.y,p.month,p.day,p.hour,p.minute,p.second);
- let order=waDateOrder();
+function parseWATimes(v,order){
+ const p=waStampParts(v);if(!p)return [];
+ if(p.explicit)return [validLocalDate(p.y,p.month,p.day,p.hour,p.minute,p.second)].filter(Number.isFinite);
  if(p.a>12&&p.b<=12)order='DMY';else if(p.b>12&&p.a<=12)order='MDY';
- if(!order)return NaN;
- return validLocalDate(p.y,order==='MDY'?p.a:p.b,order==='MDY'?p.b:p.a,p.hour,p.minute,p.second);
+ // When the file cannot establish an order, retain both valid interpretations.
+ // Existing HPCL date, pump, amount, litres, time and one-to-one checks resolve them.
+ return [...new Set((order?[order]:['MDY','DMY']).map(o=>validLocalDate(p.y,o==='MDY'?p.a:p.b,o==='MDY'?p.b:p.a,p.hour,p.minute,p.second)).filter(Number.isFinite))];
 }
 function parseCSV(txt){txt=txt.replace(/^\uFEFF/,'');const out=[];let r=[],v='',quoted=false;for(let i=0;i<txt.length;i++){const c=txt[i];if(quoted){if(c==='"'&&txt[i+1]==='"'){v+='"';i++}else if(c==='"')quoted=false;else v+=c}else if(c==='"')quoted=true;else if(c===','){r.push(v);v=''}else if(c==='\n'||c==='\r'){if(c==='\r'&&txt[i+1]==='\n')i++;r.push(v);if(r.some(x=>x.trim()))out.push(r);r=[];v=''}else v+=c}r.push(v);if(r.some(x=>x.trim()))out.push(r);return out}
  function matchWhats(){
@@ -390,7 +390,8 @@ function parseCSV(txt){txt=txt.replace(/^\uFEFF/,'');const out=[];let r=[],v='',
   const explain=(r,reason)=>{if(!diagnostics.has(r))diagnostics.set(r,new Set());diagnostics.get(r).add(reason)};
   const eligible=rows.filter(r=>category(r)==='diesel'&&r.approval==='PENDING'&&!r.saved&&r.matchStatus!=='Manual');
   const reserved=new Set(rows.filter(r=>r.whatsId&&(r.saved||r.approval!=='PENDING'||r.matchStatus==='Manual')).map(r=>String(r.whatsId)));
-  const validWA=whatsRows.map(w=>({...w,time:parseWATime(w.pre)})).filter(w=>Number.isFinite(w.time)&&norm(w.vehicle)&&!reserved.has(String(w.id)));
+  const dateOrder=waDateOrder();
+  const validWA=whatsRows.flatMap(w=>parseWATimes(w.pre,dateOrder).map(time=>({...w,time}))).filter(w=>Number.isFinite(w.time)&&norm(w.vehicle)&&!reserved.has(String(w.id)));
   for(const r of eligible){
    const rt=parseHPTime(r.date);if(!Number.isFinite(rt)){explain(r,'Invalid HPCL date/time');continue}
    const sameDay=validWA.filter(w=>new Date(w.time).toDateString()===new Date(rt).toDateString());
