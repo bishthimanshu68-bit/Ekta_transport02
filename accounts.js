@@ -90,7 +90,9 @@ function ledgerRows(tab){
 }
 const loanTabs=new Set(["vehicleemi","chassisloan","bodyloan","homeemi","emi"]);
 function loanTotals(rows){const debit=rows.reduce((s,r)=>s+Math.round(num(r.debit)*100),0),credit=rows.reduce((s,r)=>s+Math.round(num(r.credit)*100),0);return {debit:debit/100,credit:credit/100,net:(debit-credit)/100};}
-function emiFinance(r){const n=clean(r.bank_narration).toUpperCase();if(/^HDFC/i.test(r.bank_name||r.bank_account_name||"")&&/^EMI\s+\d+\b/.test(n))return "HDFC — internal loan";if(/VEHICLE\s*LOAN\s*XX\d+\s*EMI/.test(n)&&/^ICICI/i.test(r.bank_account_name||''))return 'ICICI — internal vehicle loan';for(const [re,label] of [[/TATA\s*MOTORS\s*FINANCE/,'Tata Motors Finance'],[/TATA\s*CAPITAL\s*HOUSING/,'Tata Capital Housing'],[/ADITYA\s*BIRLA/,'Aditya Birla Finance'],[/\bSRC(?:B50)?\b/,'SRC / SRCB50'],[/INDUSIND/,'IndusInd Bank'],[/\bCSB\b/,'CSB Bank'],[/TATA\s*CAPITAL/,'Tata Capital'],[/HDB\s*FINANCIAL/,'HDB Financial'],[/MAHINDRA\s*FINANCE/,'Mahindra Finance'],[/SUNDARAM\s*FINANCE/,'Sundaram Finance'],[/YES\s*BANK/,'YES Bank — verify'],[/AXIS\s*BANK/,'Axis Bank — verify'],[/FEDERAL\s*BANK/,'Federal Bank — verify']])if(re.test(n))return label;return 'Finance company pending';}
+function emiFinance(r){const n=clean(r.bank_narration).toUpperCase(),c=n.replace(/[^A-Z0-9]/g,'');if(/^HDFC/i.test(r.bank_name||r.bank_account_name||'')&&/^EMI\s+\d+\b/.test(n))return 'HDFC';if(/VEHICLELOANXX\d+EMI/.test(c)&&/^ICICI/i.test(r.bank_account_name||r.bank_name||''))return 'ICICI';for(const [re,label] of [[/TATAMOTORSFINANCE/,'Tata Motors Finance'],[/TATACAPITALHOUSING/,'Tata Capital Housing'],[/ADITYABIR(?:LA|FIN)/,'Aditya Birla Finance'],[/SRCB50|^ACHSRC/,'SRC / SRCB50'],[/INDUSIND/,'IndusInd Bank'],[/CSBBANK/,'CSB Bank'],[/TATACAPITAL/,'Tata Capital'],[/HDBFIN/,'HDB Financial'],[/MAHINDRA(?:ANDMAHINDRAF|FINANCE)/,'Mahindra Finance'],[/ADMAHI/,'ADMAHI'],[/BAJAJFIN/,'Bajaj Finance'],[/SUNDARAMFINANCE/,'Sundaram Finance'],[/YESBANK/,'YES Bank'],[/AXISBANK/,'Axis Bank'],[/FEDERALBANK/,'Federal Bank']])if(re.test(c))return label;return 'Finance company pending';}
+function emiLoanRef(r){const n=clean(r.bank_narration);return n.match(/^EMI\s+(\d+)\b/i)?.[1]||n.match(/VEHICLE\s*LOAN\s*(XX\d+)\s*EMI/i)?.[1]||'';}
+function emiTruck(r){return state.trucks.find(t=>String(t.id)===String(r.truck_id))?.truck_number||'';}
 function renderLedgerCards(){
  const host=$("acLedgerCards");if(!host)return;
  host.innerHTML=ledgerDefinitions.map(([tab,label])=>{
@@ -508,6 +510,7 @@ function renderMonthlyFlow(){
  note.textContent=state.accountLoadError?`Bank data unavailable: ${state.accountLoadError}`:"Shows last 6 months from loaded confirmed bank records (all loaded entries). Not a full profit/loss statement.";
 }
 function showTab(tab){
+ if(state.tab!==tab){Object.assign(emiFilters,{bank:"",finance:"",from:"",to:"",mapping:""});}
  state.tab=tab;if($("acBackRow"))$("acBackRow").classList.toggle("hidden",tab==="dashboard");document.querySelectorAll("#accountsFinance .tab").forEach(x=>x.classList.toggle("active",x.dataset.tab===tab));
  document.querySelectorAll("#accountsFinance .ac-view").forEach(x=>x.classList.add("hidden"));
  if(tab==="dashboard")$("acDashboard").classList.remove("hidden");
@@ -584,7 +587,7 @@ async function saveLedgerEdit(id){
   if(!party_id||!num(r.credit)||num(r.debit))return alert('Party receipts require a selected Party and a bank credit.');
   const party=state.parties.find(x=>String(x.id)===party_id);if(!partyKind(party))return alert('Party Master type missing.');
  }
- if(['VEHICLE_LOAN_EMI','CHASSIS_LOAN_EMI','BODY_LOAN_EMI','EMI_BOUNCE_CHARGE','HOME_LOAN_EMI'].includes(category)&&(!num(r.debit)||num(r.credit)))return alert('EMI must be a debit.');
+ if(['VEHICLE_LOAN_EMI','CHASSIS_LOAN_EMI','BODY_LOAN_EMI','EMI_BOUNCE_CHARGE','HOME_LOAN_EMI'].includes(category)&&(!num(r.debit)||num(r.credit))&&!(category===r.category&&category!=='EMI_BOUNCE_CHARGE'&&num(r.credit)>0&&!num(r.debit)))return alert('New EMI must be a debit; existing loan credits may be corrected.');
  if(category==='DIESEL'&&(!truck_id||!num(r.quantity_litres)))return alert('Diesel entry needs a truck and saved litres.');
  if(category==='VENDOR_PAYMENT')return alert('Vendor payment corrections require vendor verification; this edit cannot safely change vendor linkage.');
  if(clean(r.user_remark).startsWith('ADVANCE_REVERSAL_OF:')||category==='DRIVER_ADVANCE'&&num(r.credit))return alert('Advance reversal entries need a separate verified correction; not changed.');
@@ -647,6 +650,19 @@ function renderBankHistory(){
 }
 function historyClear(){Object.assign(bankHistory,{from:"",to:"",group:"",page:0});renderGeneric();}
 function exportHistory(){const rows=historyRows();if(!rows.length)return alert('No matching entries');const cell=v=>'"'+String(v??'').replace(/^[\s]*[=+@-]/,"'$&").replace(/"/g,'""')+'"';const records=[['Transaction Date','Saved Date','Bank Account','Narration','Remark','Reference','Debit','Credit','Running Balance','Category','Status'],...rows.map(r=>[r.transaction_date,savedDay(r),bankKey(r),r.bank_narration,r.user_remark,r.reference_number,num(r.debit),num(r.credit),r.closing_balance??'',r.category,r.posting_status])];const url=URL.createObjectURL(new Blob(['\uFEFF'+records.map(r=>r.map(cell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='Bank_History.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+const emiFilters={bank:"",finance:"",from:"",to:"",mapping:""};
+function emiFilter(k,v){if(k==='all'){if($('genericSearch'))$('genericSearch').value='';Object.assign(emiFilters,{bank:'',finance:'',from:'',to:'',mapping:''});}else if(k==='bank'||k==='finance'||k==='mapping'){emiFilters[k]=v;}ledgerEditId=null;renderGeneric();}
+function emiGroups(rows,key){const groups=new Map();for(const r of rows){const k=key(r);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(r);}return [...groups].sort((a,b)=>a[0].localeCompare(b[0]));}
+function emiGroupTable(label,k,groups){
+ const all=groups.flatMap(x=>x[1]);
+ const options=[['',all],...groups];
+ return `<section class="emi-section"><div class="emi-label">${label}</div><div class="${k==='bank'?'emi-banks':'emi-companies'}">${options.map(([name,rs])=>{const t=loanTotals(rs),active=emiFilters[k]===name;return `<button type="button" class="emi-choice ${active?'selected':''}" aria-pressed="${active}" data-filter="${esc(name)}" onclick="EktaAccounts.emiFilter('${k}',this.dataset.filter)"><span>${esc(name|| (k==='bank'?'All banks':'All finance'))}</span>${k==='bank'?`<strong>${money(t.net)}</strong><small>${rs.length} entries · Credit ${money(t.credit)}</small>`:`<small>${rs.length} · ${money(t.net)}</small>`}</button>`}).join('')}</div></section>`;
+}
+function emiDate(k,v){if(k==='from'||k==='to'){emiFilters[k]=v;ledgerEditId=null;renderGeneric();}}
+let emiExportRows=[];
+function emiRecords(){return [['Date','Bank','Finance company','Loan reference','Vehicle','Mapping','Narration','Bank reference','Debit','Credit','Net','Status'],...emiExportRows.map(r=>[r.transaction_date,bankKey(r),emiFinance(r),emiLoanRef(r),emiTruck(r),r.truck_id?'Mapped':'Pending',r.bank_narration,r.reference_number,num(r.debit),num(r.credit),loanTotals([r]).net,r.posting_status])];}
+function exportEmi(){if(!emiExportRows.length)return alert('No matching entries');const cell=v=>'"'+String(v??'').replace(/^[\s]*[=+@-]/,"'$&").replace(/"/g,'""')+'"';const url=URL.createObjectURL(new Blob(['\uFEFF'+emiRecords().map(r=>r.map(cell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='EMI.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+async function exportEmiExcel(){if(!emiExportRows.length)return alert('No matching entries');const records=emiRecords();try{if(!window.XLSX)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='xlsx.full.min.js';s.onload=ok;s.onerror=no;document.head.appendChild(s)});const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(records),'EMI');XLSX.writeFile(wb,'EMI.xlsx');}catch(e){alert('Excel library unavailable. Use Export CSV.');}}
 function renderGeneric(){
   $("bankHistoryControls")?.classList.toggle("hidden",state.tab!=="bankhistory"&&!loanTabs.has(state.tab));
   if(state.tab==="bankhistory")return renderBankHistory();
@@ -658,15 +674,34 @@ function renderGeneric(){
   const drivers=new Map(state.drivers.map(x=>[String(x.id),x.driver_name||x.name||x.full_name]));
   const parties=new Map(state.parties.map(x=>[String(x.id),x.name||x.party_name]));
   const all=ledgerRows(state.tab);
-  const rows=all.filter(r=>!q||[r.transaction_date,r.bank_narration,r.user_remark,r.reference_number,trucks.get(String(r.truck_id)),drivers.get(String(r.driver_id)),parties.get(String(r.party_id)),tripLabel(r.trip_id)].some(v=>clean(v).toLowerCase().includes(q)));
+  let searched=all.filter(r=>!q||[r.transaction_date,r.bank_narration,r.user_remark,r.reference_number,emiFinance(r),emiLoanRef(r),bankKey(r),trucks.get(String(r.truck_id)),drivers.get(String(r.driver_id)),parties.get(String(r.party_id)),tripLabel(r.trip_id)].some(v=>clean(v).toLowerCase().includes(q)));
+  const isLoan=loanTabs.has(state.tab);
+  if(isLoan)searched=searched.filter(r=>(!emiFilters.mapping||(emiFilters.mapping==='pending'?!r.truck_id:!!r.truck_id))&&(!emiFilters.from||r.transaction_date>=emiFilters.from)&&(!emiFilters.to||r.transaction_date<=emiFilters.to));
+  const rows=isLoan?searched.filter(r=>(!emiFilters.bank||bankKey(r)===emiFilters.bank)&&(!emiFilters.finance||emiFinance(r)===emiFilters.finance)):searched;
   const {debit:deb,credit:cred,net}=loanTotals(loanTabs.has(state.tab)?rows:all);
   if(loanTabs.has(state.tab)){
-    const host=$("bankHistoryControls"),groups=new Map();
-    for(const r of rows){const k=emiFinance(r);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(r);}
-    const metrics=[["Total EMI Debit",money(deb)],["EMI Reversal / Credit",money(cred)],["Net EMI Paid",money(net)],["Bank Entries",rows.length]];
-    host.innerHTML=state.accountLoadError?'Ledger unavailable':`<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:10px">${metrics.map(([k,v])=>`<div class="ac-card p-3"><div>${esc(k)}</div><b style="font-size:19px">${esc(v)}</b></div>`).join('')}</div><div class="overflow-auto mt-3"><table><thead><tr><th>Finance Company</th><th>Entries</th><th>Debit</th><th>Reversal / Credit</th><th>Net Paid</th></tr></thead><tbody>${[...groups].sort((a,b)=>a[0].localeCompare(b[0])).map(([k,rs])=>{const t=loanTotals(rs);return `<tr><td>${esc(k)}</td><td>${rs.length}</td><td>${money(t.debit)}</td><td>${money(t.credit)}</td><td><b>${money(t.net)}</b></td></tr>`}).join('')}</tbody></table></div><div style="margin-top:6px;color:#64748b">Net paid = debit minus credit. Credits are not independently matched by this display. Original bank entries retained; truck mapping optional.</div>`;
+    const host=$("bankHistoryControls");
+    $("genericHead").innerHTML="<tr><th>Date</th><th>Finance company / Bank</th><th>Loan / Bank reference</th><th>Vehicle</th><th>Narration / Remark</th><th class='money'>Debit</th><th class='money'>Credit</th><th class='money'>Net</th><th>Action</th></tr>";
+    const metrics=[["EMI Debit",money(deb)],["Reversal / Credit",money(cred)],["Net EMI Paid",money(net)],["Transactions",rows.length]];
+    const banks=emiGroups(searched.filter(r=>!emiFilters.finance||emiFinance(r)===emiFilters.finance),bankKey);
+    const companies=emiGroups(searched.filter(r=>!emiFilters.bank||bankKey(r)===emiFilters.bank),emiFinance);
+    emiExportRows=rows;
+    host.innerHTML=state.accountLoadError?'Ledger unavailable':`<style>
+    #bankHistoryControls .emi-panel{font-family:Inter,Segoe UI,Arial,sans-serif;color:#24364b;font-size:12px}
+    .emi-metrics,.emi-banks{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:8px}
+    .emi-metric,.emi-choice{background:#fff;border:1px solid #dce4ed;border-radius:8px;padding:9px 12px;text-align:left;min-width:0}
+    .emi-metric span,.emi-label{font-size:10px;font-weight:700;color:#64748b;letter-spacing:.04em;text-transform:uppercase}
+    .emi-metric strong{display:block;font-size:19px;margin-top:4px;font-variant-numeric:tabular-nums;color:#203d5d}
+    .emi-section{margin-top:10px}.emi-label{margin-bottom:5px}
+    .emi-choice{cursor:pointer;color:#334155;font:inherit}.emi-choice span{display:block;font-weight:600}.emi-choice strong{display:block;font-size:15px;margin-top:3px}.emi-choice small{display:block;color:#64748b;font-size:10px;margin-top:3px}
+    .emi-choice.selected{background:#edf4fc;border-color:#4877a6;box-shadow:inset 0 0 0 1px #4877a6}.emi-choice:hover{border-color:#4877a6}
+    .emi-companies{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:6px}.emi-companies .emi-choice{padding:5px 9px}.emi-companies .emi-choice small{margin-top:1px}
+    .emi-toolbar{display:flex;align-items:end;gap:8px;flex-wrap:wrap;margin-top:10px;padding-top:8px;border-top:1px solid #e2e8f0}.emi-toolbar label{font-size:10px;color:#64748b}.emi-toolbar input{display:block;border:1px solid #dce4ed;border-radius:6px;padding:5px 8px;color:#24364b;background:#fff;font-size:12px}
+    </style><div class="emi-panel"><div class="emi-metrics">${metrics.map(([k,v],i)=>`<div class="emi-metric"><span>${esc(k)}</span><strong style="${i===2?'color:#17684e':''}">${esc(v)}</strong></div>`).join('')}</div>${emiGroupTable('Bank account','bank',banks)}${emiGroupTable('Finance company','finance',companies)}<div class="emi-toolbar">${['from','to'].map(k=>`<label>${k==='from'?'From date':'To date'}<input type="date" value="${esc(emiFilters[k])}" onchange="EktaAccounts.emiDate('${k}',this.value)"></label>`).join('')}<button class="btn" onclick="EktaAccounts.emiFilter('all','')">Reset filters</button><button class="btn primary" onclick="EktaAccounts.exportEmi()">Export CSV</button><button class="btn primary" onclick="EktaAccounts.exportEmiExcel()">Excel</button><label>Vehicle mapping<select style="display:block;border:1px solid #dce4ed;padding:5px;border-radius:6px" onchange="EktaAccounts.emiFilter('mapping',this.value)">${[['','All vehicles'],['pending','Pending mapping'],['mapped','Mapped']].map(([v,l])=>`<option value="${v}" ${emiFilters.mapping===v?'selected':''}>${l}</option>`).join('')}</select></label><span style="margin-left:auto;color:#64748b;font-size:10px">Net = debit − credit · Credits not independently reconciled</span></div></div>`;
+
   }
   if($("acLedgerSummary"))$("acLedgerSummary").textContent=state.accountLoadError?`Unable to load saved ledger: ${state.accountLoadError}`:`${loanTabs.has(state.tab)?rows.length:all.length} saved entries • Debit ${money(deb)} • Credit ${money(cred)}${loanTabs.has(state.tab)?` • Net paid ${money(net)}`:' • Transaction totals, not ledger closing balance'}`;
+  if(isLoan){$("genericBody").innerHTML=rows.length?rows.map(r=>`<tr><td>${esc(r.transaction_date)}</td><td><b>${esc(emiFinance(r))}</b><div class="text-slate-500">${esc(bankKey(r))}</div></td><td>${esc(emiLoanRef(r)||'Loan ref pending')}<div class="text-slate-500">${esc(r.reference_number||'—')}</div></td><td>${esc(emiTruck(r)||(r.truck_id?'Master unavailable':'Pending mapping'))}</td><td style="white-space:normal;max-width:300px;overflow-wrap:anywhere">${esc(r.bank_narration)}<div class="text-slate-500">${esc(r.user_remark)}</div></td><td class="money">${money(r.debit)}</td><td class="money">${money(r.credit)}</td><td class="money">${money(loanTotals([r]).net)}</td><td><button class="btn" onclick="EktaAccounts.editLedgerRow('${esc(r.id)}')">Edit</button></td></tr>${ledgerEditId===String(r.id)?ledgerEditForm(r):''}`).join(''):'<tr><td colspan="9">No matching EMI entries</td></tr>';return;}
   $("genericBody").innerHTML=rows.length?rows.map(r=>`<tr><td>${esc(r.transaction_date||"—")}</td><td style="white-space:normal;min-width:240px">${esc(r.bank_narration||"—")}${r.user_remark?`<div class="text-slate-500">${esc(r.user_remark)}</div>`:""}</td><td>${esc(r.reference_number||"—")}</td><td>${["party","partyadvance","partybalance"].includes(state.tab)?tripEditor(r):esc(tripLabel(r.trip_id)||"—")}</td><td>${esc([trucks.get(String(r.truck_id)),drivers.get(String(r.driver_id)),parties.get(String(r.party_id))].filter(Boolean).join(" • ")||"—")}</td><td class="money">${r.debit?money(r.debit):"—"}</td><td class="money">${r.credit?money(r.credit):"—"}</td><td>${esc(r.posting_status||"—")}</td><td><button type="button" class="btn" onclick="EktaAccounts.editLedgerRow('${esc(r.id)}')">Edit</button></td></tr>${ledgerEditId===String(r.id)?ledgerEditForm(r):""}` ).join(""):`<tr><td colspan="9" class="text-center text-slate-400 py-10">${state.accountLoadError?"Ledger data unavailable.":"No saved entries for this ledger."}</td></tr>`;
  }
 function setBusy(v){state.busy=v;$("acBusy")?.classList.toggle("hidden",!v);if($("acAnalyzeBtn"))$("acAnalyzeBtn").disabled=v||!state.file}
@@ -812,6 +847,6 @@ function bind(){let f=$("acFile"),d=$("acDrop");if(!f||!d)return;f.addEventListe
 async function refresh(){await loadMasters();renderRows()}
 function scrollWorking(dir){const e=$("workingScroll");if(e)e.scrollBy({left:dir*430,behavior:"smooth"})}
 function scrollBottom(dir){const e=$("bottomScroll");if(e)e.scrollBy({left:dir*430,behavior:"smooth"})}
-window.EktaAccounts={backfillBalances,historyChange,historyPreset,historyGroup,historyPage,historyClear,exportHistory,getVickyTrucks:()=>state.trucks.map(t=>t.truck_number).filter(Boolean),exportStatementExcel,getReviewSnapshot:()=>({bank:state.selectedBank,rows:state.rows.map(r=>({date:r.date,narration:r.narration,reference:r.reference,debit:r.debit,credit:r.credit,bank_transaction_id:r.bank_transaction_id}))}),showTab,analyze,analyzeAI,resetStatement,bankSelectionChanged,confirmRow,suspenseRow,setRemark,setLitres,setOriginalRef,setChoice,setDriverText,setVendorCode,toggleReview,refreshReview,setPartyCode,setTruckText,searchCategory,filterTruck,renderGeneric,editLedgerRow,cancelLedgerEdit,saveLedgerEdit,tripSuggest,linkTrip,refresh,scrollWorking,scrollBottom};
+window.EktaAccounts={exportEmiExcel,emiFilter,emiDate,exportEmi,backfillBalances,historyChange,historyPreset,historyGroup,historyPage,historyClear,exportHistory,getVickyTrucks:()=>state.trucks.map(t=>t.truck_number).filter(Boolean),exportStatementExcel,getReviewSnapshot:()=>({bank:state.selectedBank,rows:state.rows.map(r=>({date:r.date,narration:r.narration,reference:r.reference,debit:r.debit,credit:r.credit,bank_transaction_id:r.bank_transaction_id}))}),showTab,analyze,analyzeAI,resetStatement,bankSelectionChanged,confirmRow,suspenseRow,setRemark,setLitres,setOriginalRef,setChoice,setDriverText,setVendorCode,toggleReview,refreshReview,setPartyCode,setTruckText,searchCategory,filterTruck,renderGeneric,editLedgerRow,cancelLedgerEdit,saveLedgerEdit,tripSuggest,linkTrip,refresh,scrollWorking,scrollBottom};
 initSuggestions();bind();loadMasters();renderRows();renderDashboard();
 })();
