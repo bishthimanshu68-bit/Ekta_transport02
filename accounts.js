@@ -52,7 +52,7 @@ async function loadMasters(){
  if(state.tab!=="dashboard"&&state.tab!=="bank")renderGeneric();
 }
 const ledgerDefinitions=[
- ["driver","Driver Advance / Hissab",["DRIVER_ADVANCE","DRIVER_SETTLEMENT"]],
+ ["driver","Driver Advance / Hissab",["DRIVER_ADVANCE","DRIVER_SETTLEMENT","DRIVER_SETTLEMENT_UNALLOCATED"]],
  ["diesel","Diesel",["DIESEL"]],
  ["urea","Urea / DEF",["UREA_DEF"]],
  ["unloading","Unloading",["UNLOADING"]],
@@ -663,7 +663,23 @@ let emiExportRows=[];
 function emiRecords(){return [['Date','Bank','Finance company','Loan reference','Vehicle','Mapping','Narration','Bank reference','Debit','Credit','Net','Status'],...emiExportRows.map(r=>[r.transaction_date,bankKey(r),emiFinance(r),emiLoanRef(r),emiTruck(r),r.truck_id?'Mapped':'Pending',r.bank_narration,r.reference_number,num(r.debit),num(r.credit),loanTotals([r]).net,r.posting_status])];}
 function exportEmi(){if(!emiExportRows.length)return alert('No matching entries');const cell=v=>'"'+String(v??'').replace(/^[\s]*[=+@-]/,"'$&").replace(/"/g,'""')+'"';const url=URL.createObjectURL(new Blob(['\uFEFF'+emiRecords().map(r=>r.map(cell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='EMI.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 async function exportEmiExcel(){if(!emiExportRows.length)return alert('No matching entries');const records=emiRecords();try{if(!window.XLSX)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='xlsx.full.min.js';s.onload=ok;s.onerror=no;document.head.appendChild(s)});const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(records),'EMI');XLSX.writeFile(wb,'EMI.xlsx');}catch(e){alert('Excel library unavailable. Use Export CSV.');}}
+let driverView='hissab', driverFrom='', driverTo='', driverExportRows=[];
+function driverVehicle(r){return emiTruck(r)||clean(r.user_remark).match(/(?:^|\s)HISS?AAB?\s*VEHICLE\s*[:=]\s*(\d{4})(?!\d)/i)?.[1]||clean(r.user_remark).match(/(?:^|\D)(\d{4})\s*H[IS]+A+B/i)?.[1]||'Vehicle pending';}
+function driverFilter(k,v){if(k==='tab')driverView=v;else if(k==='from')driverFrom=v;else if(k==='to')driverTo=v;renderGeneric();}
+async function exportDriverExcel(){if(!driverExportRows.length)return alert('No matching entries');try{if(!window.XLSX)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='xlsx.full.min.js';s.onload=ok;s.onerror=no;document.head.appendChild(s)});const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['Date','Vehicle','Debit','Credit','Bank','Reference','Status'],...driverExportRows.map(r=>[r.transaction_date,driverVehicle(r),num(r.debit),num(r.credit),bankKey(r),r.reference_number,r.category==='DRIVER_SETTLEMENT_UNALLOCATED'?'Unallocated':r.posting_status])]),'Driver Payments');XLSX.writeFile(wb,'Driver_'+driverView+'.xlsx');}catch(e){alert('Excel library unavailable');}}
+function renderDriverLedger(){
+ const host=$('bankHistoryControls');host.classList.remove('hidden');
+ const all=ledgerRows('driver'),q=clean($('genericSearch')?.value).toLowerCase();
+ const rows=all.filter(r=>(driverView==='advance'?r.category==='DRIVER_ADVANCE':r.category!=='DRIVER_ADVANCE')&&(!driverFrom||r.transaction_date>=driverFrom)&&(!driverTo||r.transaction_date<=driverTo)&&(!q||[driverVehicle(r),r.user_remark,r.bank_narration,r.reference_number].some(v=>clean(v).toLowerCase().includes(q))));
+ driverExportRows=rows;const totals=loanTotals(rows);
+ $('genericTitle').textContent='Driver Advance / Hissab';$('genericSub').textContent='Accounts payment records · Unallocated Hissab is not posted to Driver Khata';
+ host.innerHTML=`<div class="flex flex-wrap gap-2 items-end mb-3">${[['advance','Driver Advance'],['hissab','Driver Hissab']].map(([v,l])=>`<button class="btn ${driverView===v?'primary':''}" onclick="EktaAccounts.driverFilter('tab','${v}')">${l}</button>`).join('')}<label>From <input type="date" value="${esc(driverFrom)}" onchange="EktaAccounts.driverFilter('from',this.value)"></label><label>To <input type="date" value="${esc(driverTo)}" onchange="EktaAccounts.driverFilter('to',this.value)"></label><button class="btn" onclick="EktaAccounts.exportDriverExcel()">Excel</button></div><div class="ac-workspace-metrics">${[['Entries',rows.length],['Paid',money(totals.debit)],['Received',money(totals.credit)],['Net',money(totals.net)]].map(([k,v])=>`<div class="ac-workspace-metric"><span>${k}</span><strong>${v}</strong></div>`).join('')}</div>`;
+ $('acLedgerSummary').textContent=state.accountLoadError?'Ledger unavailable':`${rows.length} entries · ${rows.filter(r=>r.category==='DRIVER_SETTLEMENT_UNALLOCATED').length} unallocated`;
+ $('genericHead').innerHTML='<tr><th>Date</th><th>Vehicle No.</th><th>Bank / Reference</th><th>Remark</th><th class="money">Debit</th><th class="money">Credit</th><th>Status</th><th>Action</th></tr>';
+ $('genericBody').innerHTML=rows.map(r=>`<tr><td>${esc(r.transaction_date)}</td><td><b>${esc(driverVehicle(r))}</b></td><td>${esc(bankKey(r))}<div>${esc(r.reference_number)}</div></td><td>${esc(r.user_remark)}</td><td class="money">${money(r.debit)}</td><td class="money">${money(r.credit)}</td><td>${r.category==='DRIVER_SETTLEMENT_UNALLOCATED'?'Unallocated':esc(r.posting_status)}</td><td>${r.category==='DRIVER_SETTLEMENT_UNALLOCATED'?'—':`<button class="btn" onclick="EktaAccounts.editLedgerRow('${esc(r.id)}')">Edit</button>`}</td></tr>${r.category!=='DRIVER_SETTLEMENT_UNALLOCATED'&&ledgerEditId===String(r.id)?ledgerEditForm(r):''}`).join('')||'<tr><td colspan="8">No matching entries</td></tr>';
+}
 function renderGeneric(){
+ if(state.tab==='driver')return renderDriverLedger();
   $("bankHistoryControls")?.classList.toggle("hidden",state.tab!=="bankhistory"&&!loanTabs.has(state.tab));
   if(state.tab==="bankhistory")return renderBankHistory();
   let [title,sub]=meta[state.tab]||[ledgerDefinitions.find(x=>x[0]===state.tab)?.[1]||"Accounts","Saved accounting transactions"];
@@ -847,6 +863,6 @@ function bind(){let f=$("acFile"),d=$("acDrop");if(!f||!d)return;f.addEventListe
 async function refresh(){await loadMasters();renderRows()}
 function scrollWorking(dir){const e=$("workingScroll");if(e)e.scrollBy({left:dir*430,behavior:"smooth"})}
 function scrollBottom(dir){const e=$("bottomScroll");if(e)e.scrollBy({left:dir*430,behavior:"smooth"})}
-window.EktaAccounts={exportEmiExcel,emiFilter,emiDate,exportEmi,backfillBalances,historyChange,historyPreset,historyGroup,historyPage,historyClear,exportHistory,getVickyTrucks:()=>state.trucks.map(t=>t.truck_number).filter(Boolean),exportStatementExcel,getReviewSnapshot:()=>({bank:state.selectedBank,rows:state.rows.map(r=>({date:r.date,narration:r.narration,reference:r.reference,debit:r.debit,credit:r.credit,bank_transaction_id:r.bank_transaction_id}))}),showTab,analyze,analyzeAI,resetStatement,bankSelectionChanged,confirmRow,suspenseRow,setRemark,setLitres,setOriginalRef,setChoice,setDriverText,setVendorCode,toggleReview,refreshReview,setPartyCode,setTruckText,searchCategory,filterTruck,renderGeneric,editLedgerRow,cancelLedgerEdit,saveLedgerEdit,tripSuggest,linkTrip,refresh,scrollWorking,scrollBottom};
+window.EktaAccounts={driverFilter,exportDriverExcel,exportEmiExcel,emiFilter,emiDate,exportEmi,backfillBalances,historyChange,historyPreset,historyGroup,historyPage,historyClear,exportHistory,getVickyTrucks:()=>state.trucks.map(t=>t.truck_number).filter(Boolean),exportStatementExcel,getReviewSnapshot:()=>({bank:state.selectedBank,rows:state.rows.map(r=>({date:r.date,narration:r.narration,reference:r.reference,debit:r.debit,credit:r.credit,bank_transaction_id:r.bank_transaction_id}))}),showTab,analyze,analyzeAI,resetStatement,bankSelectionChanged,confirmRow,suspenseRow,setRemark,setLitres,setOriginalRef,setChoice,setDriverText,setVendorCode,toggleReview,refreshReview,setPartyCode,setTruckText,searchCategory,filterTruck,renderGeneric,editLedgerRow,cancelLedgerEdit,saveLedgerEdit,tripSuggest,linkTrip,refresh,scrollWorking,scrollBottom};
 initSuggestions();bind();loadMasters();renderRows();renderDashboard();
 })();
