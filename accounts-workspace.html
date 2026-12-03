@@ -122,6 +122,95 @@ html,body{margin:0;min-height:100%;background:#f5f7fa;color:#243247;font-family:
 #accountsFinance #acBank .overflow-auto.max-h-\[55vh\]{max-height:70vh}
 @media(max-width:850px){#accountsFinance .ac-workspace-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
+<style>
+#accountsFinance #acLedgerCards{display:block!important;margin-top:14px!important}
+#accountsFinance .ac-dir-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+#accountsFinance .ac-dir-summary>div{background:#f5f8fc;border:1px solid #dce5ef;border-radius:9px;padding:13px 15px;min-width:0}
+#accountsFinance .ac-dir-summary span,#accountsFinance .ac-dir-summary small{display:block;font-size:11px;color:#60738a;font-weight:500}
+#accountsFinance .ac-dir-summary strong{display:block;font-size:clamp(16px,1.6vw,24px);color:#183b60;font-variant-numeric:tabular-nums;margin:5px 0;overflow-wrap:anywhere}
+#accountsFinance .ac-dir-note{font-size:11px;color:#64748b;margin:9px 0 17px}
+#accountsFinance .ac-dir-section{margin:14px 0 0;border-top:1px solid #e3eaf2;padding-top:12px;--accent:#47749e}
+#accountsFinance .ac-dir-section.party{--accent:#28816d}#accountsFinance .ac-dir-section.fleet{--accent:#47749e}#accountsFinance .ac-dir-section.loan{--accent:#8065a3}#accountsFinance .ac-dir-section.office{--accent:#a27a41}#accountsFinance .ac-dir-section.review{--accent:#9b654c}
+#accountsFinance .ac-dir-section h3{font-size:13px;font-weight:750;color:#243d58;margin:0 0 9px;display:flex;align-items:center;gap:9px}#accountsFinance .ac-dir-section h3:before{content:'';width:4px;height:15px;background:var(--accent);border-radius:3px}#accountsFinance .ac-dir-section h3 small{font-size:10px;color:#718096;font-weight:500}
+#accountsFinance .ac-dir-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+#accountsFinance #acLedgerCards .ac-dir-tile{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;text-align:left;gap:4px;height:96px;min-height:96px!important;padding:10px 12px!important;border-radius:8px!important;border-left:3px solid var(--accent)!important;min-width:0;color:#233d58;box-shadow:none!important}
+#accountsFinance .ac-dir-tile span{font-size:11px;font-weight:650;line-height:1.25;min-height:26px}#accountsFinance .ac-dir-tile strong{font-size:clamp(13px,1.1vw,19px);font-variant-numeric:tabular-nums;line-height:1.15;overflow-wrap:anywhere}#accountsFinance .ac-dir-tile small{font-size:10px;color:#64748b;font-weight:500}#accountsFinance .ac-dir-tile:focus-visible{outline:2px solid #315d89;outline-offset:2px}
+#accountsFinance .ac-dir-filters{display:flex;flex-wrap:wrap;align-items:end;gap:8px;margin-top:12px}#accountsFinance .ac-dir-filters label{font-size:11px;color:#64748b}#accountsFinance .ac-dir-filters input,#accountsFinance .ac-dir-filters select{display:block;border:1px solid #dce4ed;border-radius:6px;padding:6px 8px;background:white;color:#24364b}
+@media(max-width:1200px){#accountsFinance .ac-dir-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}@media(max-width:760px){#accountsFinance .ac-dir-grid,#accountsFinance .ac-dir-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:350px){#accountsFinance .ac-dir-grid{grid-template-columns:1fr}}
+</style>
+<style>
+#accountsFinance{background:#f1f5f9!important;padding:18px!important}
+#accountsFinance .ac-workspace-intro{background:#19344e;border:0;border-radius:12px;padding:20px 24px}
+#accountsFinance .ac-workspace-intro h2{color:#fff;font-size:23px;letter-spacing:-.5px}
+#accountsFinance .ac-workspace-intro p{color:#c4d3e1;font-size:12px}
+#accountsFinance .ac-dir-summary{gap:12px}
+#accountsFinance .ac-dir-summary>div{background:#fff;border:1px solid #dbe4ed;border-radius:10px;padding:16px;box-shadow:0 2px 5px #172d4510}
+#accountsFinance .ac-dir-summary strong{font-size:clamp(17px,1.65vw,26px);font-weight:750;letter-spacing:-.6px}
+#accountsFinance .ac-dir-summary>div:first-child strong{color:#166b55}
+#accountsFinance .ac-dir-summary>div:last-child strong{color:#95621f}
+#accountsFinance .ac-directory-toolbar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:12px 0;border-bottom:1px solid #e2e8f0}
+#accountsFinance .ac-directory-search{display:flex;align-items:center;gap:8px;border:1px solid #d6e0ea;border-radius:8px;padding:8px 12px;background:white;flex:1;max-width:360px;color:#64748b}
+#accountsFinance .ac-directory-search input{width:100%;outline:none;font-size:13px;background:transparent}
+#accountsFinance .ac-directory-toggle{display:flex;align-items:center;gap:7px;font-size:12px;color:#42566b}
+#accountsFinance #acDirectoryCount{margin-left:auto;font-size:11px;color:#64748b}
+#accountsFinance .ac-dir-section{background:#f8fafc;border:1px solid #e2e8f0;border-radius:11px;padding:13px;margin-top:12px}
+#accountsFinance .ac-dir-section h3{font-size:14px;letter-spacing:-.15px;margin-bottom:11px}
+#accountsFinance .ac-dir-section h3 small{margin-left:auto}
+#accountsFinance .ac-dir-grid{gap:9px;grid-template-columns:repeat(auto-fit,minmax(185px,1fr))}
+#accountsFinance #acLedgerCards .ac-dir-tile{height:92px;min-height:92px!important;border-left:1px solid #dfe6ef!important;border-top:2px solid var(--accent)!important;padding:10px 12px!important;justify-content:space-between;transition:transform .15s,border-color .15s,box-shadow .15s}
+#accountsFinance #acLedgerCards .ac-dir-tile:hover{transform:translateY(-2px);border-color:var(--accent)!important;box-shadow:0 5px 12px #172d4514!important}
+#accountsFinance .ac-dir-tile span{font-size:12px;font-weight:650;min-height:0}
+#accountsFinance .ac-dir-tile strong{font-size:clamp(15px,1.2vw,20px);letter-spacing:-.4px;font-weight:750}
+#accountsFinance .ac-dir-tile small{font-size:10px;line-height:1.2}
+#accountsFinance #acLedgerCards [hidden]{display:none!important}
+@media(max-width:600px){#accountsFinance{padding:10px!important}#accountsFinance .ac-dir-grid{grid-template-columns:repeat(2,minmax(0,1fr))}#accountsFinance .ac-dir-section{padding:9px}#accountsFinance .ac-dir-tile strong{font-size:14px}#accountsFinance .ac-dir-summary>div{padding:10px}#accountsFinance .ac-directory-search{max-width:none;flex-basis:100%}}
+</style>
+<style>
+/* Full workspace theme: dashboard, ledger detail and statement review. */
+#accountsFinance{background:#e9eff5!important;color:#18334b!important;font-family:'Segoe UI',Arial,sans-serif!important;font-size:13px;line-height:1.45}
+.ac-standalone-top{background:#102c46;color:#e9f4ff;border:0}.ac-standalone-brand{color:#fff}.ac-standalone-tag{color:#c2d6e8}
+#accountsFinance .ac-card{border-color:#c9d8e5!important;box-shadow:0 3px 12px #173b5710!important;background:#f5f9fc!important}
+#accountsFinance .ac-workspace-intro{background:linear-gradient(115deg,#102c46,#155b79)!important;padding:16px 22px}
+#accountsFinance .btn{font-size:12px!important;border-color:#b6c9db!important;color:#234a69;background:#e9f2fa;padding:8px 13px;min-height:34px}
+#accountsFinance .btn.primary,#accountsFinance .btn.green{color:#fff!important;background:#155b79!important;border-color:#155b79!important}
+#accountsFinance .btn:hover{filter:brightness(.94)}
+#accountsFinance .ac-dir-section{--accent:#235e8b;background:#e1edf7;border-color:#b7cde0;padding:0 12px 12px;overflow:hidden}
+#accountsFinance .ac-dir-section.party{--accent:#146d60;background:#e0f1eb;border-color:#b2d7cb}
+#accountsFinance .ac-dir-section.fleet{--accent:#245b91;background:#e0edf9;border-color:#b8cde5}
+#accountsFinance .ac-dir-section.loan{--accent:#60478e;background:#eee7f7;border-color:#d2c3e5}
+#accountsFinance .ac-dir-section.office{--accent:#86551e;background:#f7eddc;border-color:#e2cda9}
+#accountsFinance .ac-dir-section.review{--accent:#8c4654;background:#f6e6e9;border-color:#e1bec6}
+#accountsFinance .ac-dir-section h3{background:var(--accent);color:#fff;margin:0 -12px 12px;padding:10px 15px;font-size:15px;font-weight:650}
+#accountsFinance .ac-dir-section h3:before{background:#ffffff9c}#accountsFinance .ac-dir-section h3 small{color:#fff;font-size:11px}
+#accountsFinance .ac-dir-grid{grid-template-columns:repeat(6,minmax(0,1fr));gap:9px}
+#accountsFinance #acLedgerCards .ac-dir-tile{background:#f9fcff!important;border:1px solid color-mix(in srgb,var(--accent) 35%,white)!important;border-left:4px solid var(--accent)!important;height:105px;min-height:105px!important;padding:12px!important;box-shadow:0 2px 5px #18334b0c!important}
+#accountsFinance #acLedgerCards .ac-dir-tile:hover{background:color-mix(in srgb,var(--accent) 10%,white)!important}
+#accountsFinance .ac-dir-tile span{font-size:13px;line-height:1.25;color:#19374e}#accountsFinance .ac-dir-tile strong{color:var(--accent);font-size:clamp(16px,1.25vw,22px);line-height:1.15}#accountsFinance .ac-dir-tile small{font-size:11px;color:#465e73}
+#accountsFinance .ac-dir-tile[data-empty="1"] strong{font-size:16px;color:#52697c}
+#accountsFinance .ac-dir-summary>div,#accountsFinance .emi-metric{background:#dcebf8!important;border:1px solid #b6cce0!important;border-radius:10px;padding:13px 16px}
+#accountsFinance .ac-dir-summary>div:nth-child(1),#accountsFinance .emi-metric:nth-child(1){background:#dcefe9!important;border-color:#b3d7c8!important}
+#accountsFinance .ac-dir-summary>div:nth-child(3),#accountsFinance .emi-metric:nth-child(3){background:#e9e3f5!important;border-color:#cfc1e4!important}
+#accountsFinance .ac-dir-summary>div:nth-child(4),#accountsFinance .emi-metric:nth-child(4){background:#f5e9d4!important;border-color:#e1cba3!important}
+#accountsFinance .ac-dir-summary span,#accountsFinance .ac-dir-summary small{color:#354f65;font-size:12px}#accountsFinance .ac-dir-summary strong{color:#153c59;font-size:clamp(19px,1.7vw,28px)}
+#accountsFinance #acGeneric>div:first-child{background:linear-gradient(110deg,#173a59,#216d83);color:#fff;padding:15px 18px!important;gap:12px;flex-wrap:wrap}
+#accountsFinance #genericTitle{font-size:23px;font-weight:700}#accountsFinance #genericSub{color:#d7e7f2!important;font-size:12px!important}
+#accountsFinance #genericSearch{background:#f2f8fc;color:#173a59;min-width:220px;font-size:13px;padding:9px 12px;border:1px solid #9dbbd0}
+#accountsFinance #bankHistoryControls{background:#edf4fa;padding:14px!important}
+#accountsFinance .ac-dir-filters,#accountsFinance .emi-toolbar{background:#dce8f2;border:1px solid #bdcfdf;border-radius:8px;padding:10px;margin-top:12px;gap:10px}
+#accountsFinance .ac-dir-filters label,#accountsFinance .emi-toolbar label{font-size:12px;color:#29465d;font-weight:600}
+#accountsFinance input:not([type=checkbox]),#accountsFinance select{color:#18334b;background:#f9fcff;border-color:#b7cadb;font-size:13px;min-height:34px}
+#accountsFinance input:focus,#accountsFinance select:focus,#accountsFinance button:focus-visible{outline:2px solid #287fbd;outline-offset:2px}
+#accountsFinance #acLedgerSummary{background:#d3e6f4!important;color:#214764!important;font-size:12px!important;font-weight:600;padding:10px 14px!important}
+#accountsFinance #acGeneric>div:last-child{max-height:65vh;overflow:auto;scrollbar-color:#7899b3 #e2edf5}
+#accountsFinance table{border-collapse:separate;border-spacing:0;background:#f8fbfd}
+#accountsFinance th{background:#254d6b!important;color:#fff!important;font-size:11px!important;font-weight:650;letter-spacing:.025em;padding:11px 10px!important;position:sticky;top:0;z-index:2}
+#accountsFinance td{font-size:12px!important;line-height:1.45;padding:9px 10px!important;border-bottom:1px solid #d6e2eb;color:#233e54}
+#accountsFinance tbody tr:nth-child(even)>td{background:#e9f1f7}#accountsFinance tbody tr:nth-child(odd)>td{background:#f8fbfd}#accountsFinance tbody tr:hover>td{background:#d7e9f5}
+#accountsFinance td.money{font-weight:650;font-variant-numeric:tabular-nums}#accountsFinance td .text-slate-500{color:#526c80!important}
+#accountsFinance .emi-choice{background:#e6eff7!important;border-color:#b6ccdf!important}#accountsFinance .emi-choice.selected{background:#c8e2f3!important;border-color:#246c9e!important}
+#accountsFinance .drop{background:#e0edf7;border-color:#6d99b9}#accountsFinance #acBank .ac-card>div:first-child{color:#23465f}
+@media(max-width:1250px){#accountsFinance .ac-dir-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}@media(max-width:720px){#accountsFinance .ac-dir-grid,#accountsFinance .ac-dir-summary{grid-template-columns:repeat(2,minmax(0,1fr))}#accountsFinance #genericSearch{width:100%;min-width:0}#accountsFinance #acGeneric>div:last-child{max-height:60vh}#accountsFinance .ac-dir-tile strong{font-size:16px}}
+</style>
 <div class="max-w-[1850px] mx-auto space-y-4">
   <div class="flex flex-wrap items-center justify-between gap-3">
     <div class="flex gap-2"><button class="btn" onclick="EktaAccounts.refresh()">↻ Refresh</button><button class="btn primary" onclick="EktaAccounts.showTab('bank')">+ Import Statement</button></div>
@@ -129,7 +218,7 @@ html,body{margin:0;min-height:100%;background:#f5f7fa;color:#243247;font-family:
   <div id="acBackRow" class="hidden"><button type="button" class="btn" onclick="EktaAccounts.showTab('dashboard')">← Back to Dashboard</button></div>
 <div id="acDashboard" class="ac-view space-y-4">
      <div class="ac-workspace-intro"><h2>Financial Overview</h2><p>Ledger-wise records · Bank transactions require employee confirmation before posting</p></div>
-    <div class="ac-card p-4"><div class="flex flex-wrap items-center justify-between gap-2"><div><b class="text-sm">Ledger Directory</b><div class="text-[10px] text-slate-500">Select any ledger to see saved entries and dates. Amounts are recorded transactions, not final balances.</div></div><span id="acDataStatus" class="text-[10px] text-slate-500">Loading accounts...</span></div><div id="acLedgerCards" class="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-2 mt-3"></div></div><div class="ac-legacy-dashboard">
+    <div class="ac-card p-4"><div class="flex flex-wrap items-center justify-between gap-2"><div><b class="text-sm">Ledger Directory</b><div class="text-[10px] text-slate-500">Grouped financial records · Select a ledger to review transactions and export.</div></div><span id="acDataStatus" class="text-[10px] text-slate-500">Loading accounts...</span></div><div id="acLedgerCards" class="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-2 mt-3"></div></div><div class="ac-legacy-dashboard">
     <div class="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-2">
       <div class="ac-card p-3"><div class="text-[9px] font-black text-slate-500 uppercase">Bank Balance</div><div id="kBank" class="font-black text-lg mt-1">₹0</div></div>
       <div class="ac-card p-3"><div class="text-[9px] font-black text-slate-500 uppercase">Cash Balance</div><div id="kCash" class="font-black text-lg mt-1">₹0</div></div>

@@ -25,7 +25,7 @@ function statementDateISO(value){
 async function loadAccountHistory(){
  const rows=[]; const size=500;
  for(let offset=0;;offset+=size){
-  const {data,error}=await S.from("account_transactions").select("id,transaction_date,bank_narration,reference_number,debit,credit,closing_balance,user_remark,category,posting_status,party_id,truck_id,driver_id,trip_id,quantity_litres,bank_name,bank_account_name,confirmed_at").order("transaction_date",{ascending:false}).order("id",{ascending:true}).range(offset,offset+size-1);
+  const {data,error}=await S.from("account_transactions").select("id,transaction_date,bank_narration,reference_number,debit,credit,closing_balance,user_remark,category,posting_status,party_id,party_group_code,truck_id,driver_id,trip_id,quantity_litres,bank_name,bank_account_name,confirmed_at").order("transaction_date",{ascending:false}).order("id",{ascending:true}).range(offset,offset+size-1);
   if(error)return {error}; rows.push(...(data||[])); if((data||[]).length<size)break;
  } return {data:rows};
 }
@@ -74,7 +74,25 @@ const ledgerDefinitions=[
  ["partyadvance","Transporter Advance Received",["PARTY_ADVANCE"]],
  ["partybalance","Transporter Balance Received",["PARTY_BALANCE"]],
  ["suspense","Suspense",["SUSPENSE"]],
- ["bankhistory","All Bank Entries",[]]
+ ["bankhistory","All Bank Entries",[]],
+ ["hpcl","HPCL Wallet Recharge",["HPCL_WALLET_RECHARGE"]],
+ ["common","Common Receipts",["PARTY_RECEIPT_UNALLOCATED"]],
+ ["salary","Staff Salary",["SALARY"]], ["bonus","Staff Bonus",["STAFF_BONUS"]],
+ ["staffadvance","Staff Advance",["STAFF_ADVANCE"]], ["gst","GST Payment",["GST_PAYMENT"]],
+ ["bankcharge","Bank Charges",["BANK_CHARGE"]], ["od","OD Interest",["OD_INTEREST"]],
+ ["paper","Vehicle Paper",["VEHICLE_PAPER"]], ["other","Other Expense",["OTHER_EXPENSE"]],
+ ["dasti", "Dasti / Udhar", ["DASTI", "DASTI_UDHAR"]],
+ ["insurance", "Insurance", ["INSURANCE"]],
+ ["greentax", "Green Tax", ["GREEN_TAX"]],
+ ["challan", "Challan", ["CHALLAN"]],
+ ["gps", "GPS Charges", ["GPS_CHARGE", "GPS_CHARGES"]],
+ ["tyresale", "Old Tyre Sale", ["OLD_TYRE_SALE"]],
+ ["fuelcard", "Fuel Card", ["FUEL_CARD"]],
+ ["tds", "TDS / Government Tax", ["TDS_PAYMENT", "GOVERNMENT_TAX"]],
+ ["mobile", "Mobile / Internet", ["MOBILE_INTERNET"]],
+ ["parking", "Parking", ["PARKING"]],
+ ["puc", "PUC", ["PUC"]],
+ ["uncategorized","Other / Unclassified Records",[]]
 ];
 function partyKind(p){
  const raw=clean(p?.party_type||p?.type||p?.category||p?.party_category||p?.customer_type).toLowerCase().replace(/[^a-z]/g,'');
@@ -86,24 +104,40 @@ function receiptTypeForRow(r){return partyKind(state.parties.find(p=>String(p.id
 function ledgerRows(tab){
  const definition=ledgerDefinitions.find(x=>x[0]===tab);
  if(!definition)return [];
- return state.accountTransactions.filter(r=>{if(tab==="bankhistory")return true;if(tab==="suspense")return r.posting_status==="SUSPENSE";if(r.posting_status==="SUSPENSE"||(definition[2].length&&!definition[2].includes(r.category)))return false;if(tab==="party")return receiptTypeForRow(r)==="BILLING";if(tab==="partyadvance"||tab==="partybalance")return receiptTypeForRow(r)==="TRANSPORTER";return true;});
+ return state.accountTransactions.filter(r=>{if(tab==="bankhistory")return true;if(tab==="suspense")return r.posting_status==="SUSPENSE"||r.category==="SUSPENSE";if(r.posting_status==="SUSPENSE"||r.category==="SUSPENSE"||(definition[2].length&&!definition[2].includes(r.category)))return false;if(tab==="uncategorized")return !ledgerDefinitions.some(d=>d[2].includes(r.category))||(["PARTY_ADVANCE","PARTY_BALANCE"].includes(r.category)&&!receiptTypeForRow(r));if(tab==="party")return receiptTypeForRow(r)==="BILLING";if(tab==="partyadvance"||tab==="partybalance")return receiptTypeForRow(r)==="TRANSPORTER";return true;});
 }
 const loanTabs=new Set(["vehicleemi","chassisloan","bodyloan","homeemi","emi"]);
 function loanTotals(rows){const debit=rows.reduce((s,r)=>s+Math.round(num(r.debit)*100),0),credit=rows.reduce((s,r)=>s+Math.round(num(r.credit)*100),0);return {debit:debit/100,credit:credit/100,net:(debit-credit)/100};}
 function emiFinance(r){const n=clean(r.bank_narration).toUpperCase(),c=n.replace(/[^A-Z0-9]/g,'');if(/^HDFC/i.test(r.bank_name||r.bank_account_name||'')&&/^EMI\s+\d+\b/.test(n))return 'HDFC';if(/VEHICLELOANXX\d+EMI/.test(c)&&/^ICICI/i.test(r.bank_account_name||r.bank_name||''))return 'ICICI';for(const [re,label] of [[/TATAMOTORSFINANCE/,'Tata Motors Finance'],[/TATACAPITALHOUSING/,'Tata Capital Housing'],[/ADITYABIR(?:LA|FIN)/,'Aditya Birla Finance'],[/SRCB50|^ACHSRC/,'SRC / SRCB50'],[/INDUSIND/,'IndusInd Bank'],[/CSBBANK/,'CSB Bank'],[/TATACAPITAL/,'Tata Capital'],[/HDBFIN/,'HDB Financial'],[/MAHINDRA(?:ANDMAHINDRAF|FINANCE)/,'Mahindra Finance'],[/ADMAHI/,'ADMAHI'],[/BAJAJFIN/,'Bajaj Finance'],[/SUNDARAMFINANCE/,'Sundaram Finance'],[/YESBANK/,'YES Bank'],[/AXISBANK/,'Axis Bank'],[/FEDERALBANK/,'Federal Bank']])if(re.test(c))return label;return 'Finance company pending';}
 function emiLoanRef(r){const n=clean(r.bank_narration);return n.match(/^EMI\s+(\d+)\b/i)?.[1]||n.match(/VEHICLE\s*LOAN\s*(XX\d+)\s*EMI/i)?.[1]||'';}
 function emiTruck(r){return state.trucks.find(t=>String(t.id)===String(r.truck_id))?.truck_number||'';}
+const setupPending=new Set(["dasti", "insurance", "greentax", "challan", "gps", "tyresale", "fuelcard", "tds", "mobile", "parking", "puc"]);
+const directoryGroups=[
+ ['Bank & Cash','bank',['bankhistory','transfer','cash','bankcharge','od']],
+ ['Party Accounts','party',['party','common','partyadvance','partybalance','vendor','dasti']],
+ ['Fleet & Driver','fleet',['driver','diesel','hpcl','fastag','urea','unloading','work','repair','paper','insurance','greentax','challan','gps','fuelcard','parking','puc']],
+ ['Loans & Finance','loan',['vehicleemi','chassisloan','bodyloan','homeemi','emibounce','emi']],
+ ['Office & Staff','office',['salary','bonus','staffadvance','office','gst','tds','mobile','other']],
+ ['Other & Review','review',['personal','sale','tyresale','vicky','suspense','uncategorized']]
+];
+let directoryQuery='', directoryActiveOnly=false;
+function directoryFilter(){
+ const q=$('acDirectorySearch'), a=$('acDirectoryActive');
+ directoryQuery=q?.value||'';directoryActiveOnly=!!a?.checked;
+ const host=$('acLedgerCards');if(!host)return;
+ let count=0;host.querySelectorAll('.ac-dir-section').forEach(section=>{let visible=0;section.querySelectorAll('.ac-dir-tile').forEach(tile=>{const match=(!directoryActiveOnly||tile.dataset.empty!=='1')&&tile.textContent.toLowerCase().includes(directoryQuery.trim().toLowerCase());tile.hidden=!match;if(match)visible++;});section.hidden=!visible;count+=visible;});
+ const n=$('acDirectoryCount');if(n)n.textContent=count+' ledgers shown';
+}
 function renderLedgerCards(){
  const host=$("acLedgerCards");if(!host)return;
- host.innerHTML=ledgerDefinitions.map(([tab,label])=>{
-  const rows=ledgerRows(tab),total=rows.reduce((sum,r)=>sum+num(r.debit)+num(r.credit),0);
-  return `<button type="button" class="btn" style="text-align:left;min-height:68px" onclick="EktaAccounts.showTab('${tab}')"><b>${esc(label)}</b><div style="margin-top:5px;color:#64748b;font-size:10px">${state.accountLoadError?"Data unavailable":`${rows.length} entries • ${loanTabs.has(tab)?`Net paid ${money(loanTotals(rows).net)}<div>Debit ${money(loanTotals(rows).debit)} · Return ${money(loanTotals(rows).credit)}</div>`:money(total)}`}</div></button>`;
- }).join("");
- // Two existing standalone ledgers: same card styling, no fabricated bank totals.
- host.insertAdjacentHTML("beforeend", [
-  `<button type="button" class="btn" style="text-align:left;min-height:68px" onclick="EktaCash.open()"><b>Cash Book</b><div style="margin-top:5px;color:#64748b;font-size:10px">Open Cash Ledger →</div></button>`,
-  `<button type="button" class="btn" style="text-align:left;min-height:68px" onclick="EktaVickyPaper.open()"><b>Vicky Paper</b><div style="margin-top:5px;color:#64748b;font-size:10px">Open Paper Ledger →</div></button>`
- ].join(""));
+ const totals=loanTotals(state.accountTransactions),pending=ledgerRows('suspense');
+ const val=v=>state.accountLoadError?'Unavailable':v;
+ const metrics=[['Bank credits',money(totals.credit),'All loaded bank entries'],['Bank debits',money(totals.debit),'All loaded bank entries'],['Net bank flow',money(-totals.net),'Credit minus debit'],['Pending review',String(pending.length),'Suspense transactions']];
+ const card=tab=>{if(tab==='cash'||tab==='vicky')return `<button class="ac-dir-tile" onclick="${tab==='cash'?'EktaCash.open()':'EktaVickyPaper.open()'}"><span>${tab==='cash'?'Cash Book':'Vicky Paper'}</span><strong>Open ledger</strong><small>Standalone workspace</small></button>`;
+ const label=ledgerDefinitions.find(d=>d[0]===tab)[1],rows=ledgerRows(tab),t=loanTotals(rows),gross=tab==='bankhistory'||tab==='transfer'||tab==='suspense',receipt=['party','common','partyadvance','partybalance','sale','tyresale'].includes(tab),amount=gross?t.debit+t.credit:receipt?-t.net:t.net;
+ return `<button type="button" data-empty="${rows.length===0&&!state.accountLoadError?1:0}" class="ac-dir-tile" onclick="EktaAccounts.showTab('${tab}')"><span>${esc(label)}</span><strong>${esc(val(setupPending.has(tab)&&!rows.length?"Setup pending":money(amount)))}</strong><small>${state.accountLoadError?'Data unavailable':`${rows.length} entries · ${setupPending.has(tab)?'Setup pending':gross?'Total movement':receipt?'Net received':'Net paid'}`}</small></button>`;};
+ host.innerHTML=`<div class="ac-dir-summary">${metrics.map(([l,v,n])=>`<div><span>${l}</span><strong>${esc(val(v))}</strong><small>${n}</small></div>`).join('')}</div><div class="ac-dir-note">Bank movements only · Not bank balance or profit/loss · Ledger cards may overlap (vendor and repair).</div><div class="ac-directory-toolbar"><label class="ac-directory-search"><span aria-hidden="true">⌕</span><input id="acDirectorySearch" type="search" aria-label="Search ledgers" placeholder="Find a ledger…" oninput="EktaAccounts.directoryFilter()"></label><label class="ac-directory-toggle"><input id="acDirectoryActive" type="checkbox" onchange="EktaAccounts.directoryFilter()"> Hide empty ledgers</label><span id="acDirectoryCount" aria-live="polite"></span></div>${directoryGroups.map(([label,key,tabs])=>`<section class="ac-dir-section ${key}"><h3>${label}<small>${tabs.length} ledgers</small></h3><div class="ac-dir-grid">${tabs.map(card).join('')}</div></section>`).join('')}`;
+ const q=$('acDirectorySearch'),a=$('acDirectoryActive');if(q)q.value=directoryQuery;if(a)a.checked=directoryActiveOnly;directoryFilter();
  const status=$("acDataStatus");if(status)status.textContent=state.accountLoadError?"Accounts load failed: "+state.accountLoadError:`${state.accountTransactions.length} saved transactions loaded`;
 }
 function activeDriver(truckId){
@@ -510,7 +544,7 @@ function renderMonthlyFlow(){
  note.textContent=state.accountLoadError?`Bank data unavailable: ${state.accountLoadError}`:"Shows last 6 months from loaded confirmed bank records (all loaded entries). Not a full profit/loss statement.";
 }
 function showTab(tab){
- if(state.tab!==tab){Object.assign(emiFilters,{bank:"",finance:"",from:"",to:"",mapping:""});}
+ if(state.tab!==tab){generalFilters={from:"",to:"",bank:""};ledgerEditId=null;Object.assign(emiFilters,{bank:"",finance:"",from:"",to:"",mapping:""});}
  state.tab=tab;if($("acBackRow"))$("acBackRow").classList.toggle("hidden",tab==="dashboard");document.querySelectorAll("#accountsFinance .tab").forEach(x=>x.classList.toggle("active",x.dataset.tab===tab));
  document.querySelectorAll("#accountsFinance .ac-view").forEach(x=>x.classList.add("hidden"));
  if(tab==="dashboard")$("acDashboard").classList.remove("hidden");
@@ -678,23 +712,28 @@ function renderDriverLedger(){
  $('genericHead').innerHTML='<tr><th>Date</th><th>Vehicle No.</th><th>Bank / Reference</th><th>Remark</th><th class="money">Debit</th><th class="money">Credit</th><th>Status</th><th>Action</th></tr>';
  $('genericBody').innerHTML=rows.map(r=>`<tr><td>${esc(r.transaction_date)}</td><td><b>${esc(driverVehicle(r))}</b></td><td>${esc(bankKey(r))}<div>${esc(r.reference_number)}</div></td><td>${esc(r.user_remark)}</td><td class="money">${money(r.debit)}</td><td class="money">${money(r.credit)}</td><td>${r.category==='DRIVER_SETTLEMENT_UNALLOCATED'?'Unallocated':esc(r.posting_status)}</td><td>${r.category==='DRIVER_SETTLEMENT_UNALLOCATED'?'—':`<button class="btn" onclick="EktaAccounts.editLedgerRow('${esc(r.id)}')">Edit</button>`}</td></tr>${r.category!=='DRIVER_SETTLEMENT_UNALLOCATED'&&ledgerEditId===String(r.id)?ledgerEditForm(r):''}`).join('')||'<tr><td colspan="8">No matching entries</td></tr>';
 }
+let generalFilters={from:'',to:'',bank:''},generalExportRows=[];
+function generalFilter(k,v){if(k==='reset')generalFilters={from:'',to:'',bank:''};else generalFilters[k]=v;renderGeneric();}
+async function exportGeneral(){if(!generalExportRows.length)return alert('No matching entries');try{if(!window.XLSX)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='xlsx.full.min.js';s.onload=ok;s.onerror=no;document.head.appendChild(s)});const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['Date','Bank','Narration','Remark','Reference','Company code','Debit','Credit','Status'],...generalExportRows.map(r=>[r.transaction_date,bankKey(r),r.bank_narration,r.user_remark,r.reference_number,r.party_group_code||'',num(r.debit),num(r.credit),r.posting_status])]),'Ledger');XLSX.writeFile(wb,state.tab+'.xlsx');}catch(e){alert('Excel library unavailable');}}
 function renderGeneric(){
  if(state.tab==='driver')return renderDriverLedger();
   $("bankHistoryControls")?.classList.toggle("hidden",state.tab!=="bankhistory"&&!loanTabs.has(state.tab));
   if(state.tab==="bankhistory")return renderBankHistory();
   let [title,sub]=meta[state.tab]||[ledgerDefinitions.find(x=>x[0]===state.tab)?.[1]||"Accounts","Saved accounting transactions"];
-  $("genericTitle").textContent=title;$("genericSub").textContent=sub;
+  $("genericTitle").textContent=title;$("genericSub").textContent=setupPending.has(state.tab)?"Setup pending · Existing classified records only; no new posting or balance calculation enabled.":sub;
   $("genericHead").innerHTML="<tr><th>Date</th><th>Particulars / Remark</th><th>Reference</th><th>Trip ID</th><th>Truck / Driver / Party</th><th class='money'>Debit</th><th class='money'>Credit</th><th>Status</th><th>Action</th></tr>";
   const q=clean($("genericSearch")?.value).toLowerCase();
   const trucks=new Map(state.trucks.map(x=>[String(x.id),x.truck_number]));
   const drivers=new Map(state.drivers.map(x=>[String(x.id),x.driver_name||x.name||x.full_name]));
   const parties=new Map(state.parties.map(x=>[String(x.id),x.name||x.party_name]));
   const all=ledgerRows(state.tab);
-  let searched=all.filter(r=>!q||[r.transaction_date,r.bank_narration,r.user_remark,r.reference_number,emiFinance(r),emiLoanRef(r),bankKey(r),trucks.get(String(r.truck_id)),drivers.get(String(r.driver_id)),parties.get(String(r.party_id)),tripLabel(r.trip_id)].some(v=>clean(v).toLowerCase().includes(q)));
+  let searched=all.filter(r=>!q||[r.transaction_date,r.bank_narration,r.user_remark,r.reference_number,r.party_group_code,emiFinance(r),emiLoanRef(r),bankKey(r),trucks.get(String(r.truck_id)),drivers.get(String(r.driver_id)),parties.get(String(r.party_id)),tripLabel(r.trip_id)].some(v=>clean(v).toLowerCase().includes(q)));
   const isLoan=loanTabs.has(state.tab);
+  if(!isLoan){searched=searched.filter(r=>(!generalFilters.from||r.transaction_date>=generalFilters.from)&&(!generalFilters.to||r.transaction_date<=generalFilters.to)&&(!generalFilters.bank||bankKey(r)===generalFilters.bank));generalExportRows=searched;const host=$("bankHistoryControls");host.classList.remove('hidden');const t=loanTotals(searched);host.innerHTML=`<div class="ac-dir-summary">${[['Debit',money(t.debit)],['Credit',money(t.credit)],['Net debit − credit',money(t.net)],['Entries',searched.length]].map(([k,v])=>`<div><span>${k}</span><strong>${state.accountLoadError?'Unavailable':v}</strong></div>`).join('')}</div><div class="ac-dir-filters">${['from','to'].map(k=>`<label>${k==='from'?'From date':'To date'}<input type="date" value="${esc(generalFilters[k])}" onchange="EktaAccounts.generalFilter('${k}',this.value)"></label>`).join('')}<label>Bank<select onchange="EktaAccounts.generalFilter('bank',this.value)"><option value="">All banks</option>${[...new Set(all.map(bankKey))].map(k=>`<option value="${esc(k)}" ${k===generalFilters.bank?'selected':''}>${esc(k)}</option>`).join('')}</select></label><button class="btn" onclick="EktaAccounts.generalFilter('reset','')">Reset</button><button class="btn primary" onclick="EktaAccounts.exportGeneral()">Excel</button></div>`;}
+
   if(isLoan)searched=searched.filter(r=>(!emiFilters.mapping||(emiFilters.mapping==='pending'?!r.truck_id:!!r.truck_id))&&(!emiFilters.from||r.transaction_date>=emiFilters.from)&&(!emiFilters.to||r.transaction_date<=emiFilters.to));
   const rows=isLoan?searched.filter(r=>(!emiFilters.bank||bankKey(r)===emiFilters.bank)&&(!emiFilters.finance||emiFinance(r)===emiFilters.finance)):searched;
-  const {debit:deb,credit:cred,net}=loanTotals(loanTabs.has(state.tab)?rows:all);
+  const {debit:deb,credit:cred,net}=loanTotals(rows);
   if(loanTabs.has(state.tab)){
     const host=$("bankHistoryControls");
     $("genericHead").innerHTML="<tr><th>Date</th><th>Finance company / Bank</th><th>Loan / Bank reference</th><th>Vehicle</th><th>Narration / Remark</th><th class='money'>Debit</th><th class='money'>Credit</th><th class='money'>Net</th><th>Action</th></tr>";
@@ -716,9 +755,9 @@ function renderGeneric(){
     </style><div class="emi-panel"><div class="emi-metrics">${metrics.map(([k,v],i)=>`<div class="emi-metric"><span>${esc(k)}</span><strong style="${i===2?'color:#17684e':''}">${esc(v)}</strong></div>`).join('')}</div>${emiGroupTable('Bank account','bank',banks)}${emiGroupTable('Finance company','finance',companies)}<div class="emi-toolbar">${['from','to'].map(k=>`<label>${k==='from'?'From date':'To date'}<input type="date" value="${esc(emiFilters[k])}" onchange="EktaAccounts.emiDate('${k}',this.value)"></label>`).join('')}<button class="btn" onclick="EktaAccounts.emiFilter('all','')">Reset filters</button><button class="btn primary" onclick="EktaAccounts.exportEmi()">Export CSV</button><button class="btn primary" onclick="EktaAccounts.exportEmiExcel()">Excel</button><label>Vehicle mapping<select style="display:block;border:1px solid #dce4ed;padding:5px;border-radius:6px" onchange="EktaAccounts.emiFilter('mapping',this.value)">${[['','All vehicles'],['pending','Pending mapping'],['mapped','Mapped']].map(([v,l])=>`<option value="${v}" ${emiFilters.mapping===v?'selected':''}>${l}</option>`).join('')}</select></label><span style="margin-left:auto;color:#64748b;font-size:10px">Net = debit − credit · Credits not independently reconciled</span></div></div>`;
 
   }
-  if($("acLedgerSummary"))$("acLedgerSummary").textContent=state.accountLoadError?`Unable to load saved ledger: ${state.accountLoadError}`:`${loanTabs.has(state.tab)?rows.length:all.length} saved entries • Debit ${money(deb)} • Credit ${money(cred)}${loanTabs.has(state.tab)?` • Net paid ${money(net)}`:' • Transaction totals, not ledger closing balance'}`;
+  if($("acLedgerSummary"))$("acLedgerSummary").textContent=state.accountLoadError?`Unable to load saved ledger: ${state.accountLoadError}`:`${rows.length} saved entries • Debit ${money(deb)} • Credit ${money(cred)}${loanTabs.has(state.tab)?` • Net paid ${money(net)}`:' • Transaction totals, not ledger closing balance'}`;
   if(isLoan){$("genericBody").innerHTML=rows.length?rows.map(r=>`<tr><td>${esc(r.transaction_date)}</td><td><b>${esc(emiFinance(r))}</b><div class="text-slate-500">${esc(bankKey(r))}</div></td><td>${esc(emiLoanRef(r)||'Loan ref pending')}<div class="text-slate-500">${esc(r.reference_number||'—')}</div></td><td>${esc(emiTruck(r)||(r.truck_id?'Master unavailable':'Pending mapping'))}</td><td style="white-space:normal;max-width:300px;overflow-wrap:anywhere">${esc(r.bank_narration)}<div class="text-slate-500">${esc(r.user_remark)}</div></td><td class="money">${money(r.debit)}</td><td class="money">${money(r.credit)}</td><td class="money">${money(loanTotals([r]).net)}</td><td><button class="btn" onclick="EktaAccounts.editLedgerRow('${esc(r.id)}')">Edit</button></td></tr>${ledgerEditId===String(r.id)?ledgerEditForm(r):''}`).join(''):'<tr><td colspan="9">No matching EMI entries</td></tr>';return;}
-  $("genericBody").innerHTML=rows.length?rows.map(r=>`<tr><td>${esc(r.transaction_date||"—")}</td><td style="white-space:normal;min-width:240px">${esc(r.bank_narration||"—")}${r.user_remark?`<div class="text-slate-500">${esc(r.user_remark)}</div>`:""}</td><td>${esc(r.reference_number||"—")}</td><td>${["party","partyadvance","partybalance"].includes(state.tab)?tripEditor(r):esc(tripLabel(r.trip_id)||"—")}</td><td>${esc([trucks.get(String(r.truck_id)),drivers.get(String(r.driver_id)),parties.get(String(r.party_id))].filter(Boolean).join(" • ")||"—")}</td><td class="money">${r.debit?money(r.debit):"—"}</td><td class="money">${r.credit?money(r.credit):"—"}</td><td>${esc(r.posting_status||"—")}</td><td><button type="button" class="btn" onclick="EktaAccounts.editLedgerRow('${esc(r.id)}')">Edit</button></td></tr>${ledgerEditId===String(r.id)?ledgerEditForm(r):""}` ).join(""):`<tr><td colspan="9" class="text-center text-slate-400 py-10">${state.accountLoadError?"Ledger data unavailable.":"No saved entries for this ledger."}</td></tr>`;
+  $("genericBody").innerHTML=rows.length?rows.map(r=>`<tr><td>${esc(r.transaction_date||"—")}</td><td style="white-space:normal;min-width:240px">${esc(r.bank_narration||"—")}${r.user_remark?`<div class="text-slate-500">${esc(r.user_remark)}</div>`:""}</td><td>${esc(r.reference_number||"—")}</td><td>${["party","partyadvance","partybalance"].includes(state.tab)?tripEditor(r):esc(tripLabel(r.trip_id)||"—")}</td><td>${esc([trucks.get(String(r.truck_id)),drivers.get(String(r.driver_id)),parties.get(String(r.party_id)),r.party_group_code?`Company code ${r.party_group_code}`:null].filter(Boolean).join(" • ")||"—")}</td><td class="money">${r.debit?money(r.debit):"—"}</td><td class="money">${r.credit?money(r.credit):"—"}</td><td>${esc(r.posting_status||"—")}</td><td><button type="button" class="btn" onclick="EktaAccounts.editLedgerRow('${esc(r.id)}')">Edit</button></td></tr>${ledgerEditId===String(r.id)?ledgerEditForm(r):""}` ).join(""):`<tr><td colspan="9" class="text-center text-slate-400 py-10">${state.accountLoadError?"Ledger data unavailable.":"No saved entries for this ledger."}</td></tr>`;
  }
 function setBusy(v){state.busy=v;$("acBusy")?.classList.toggle("hidden",!v);if($("acAnalyzeBtn"))$("acAnalyzeBtn").disabled=v||!state.file}
 async function analyze(){
@@ -863,6 +902,6 @@ function bind(){let f=$("acFile"),d=$("acDrop");if(!f||!d)return;f.addEventListe
 async function refresh(){await loadMasters();renderRows()}
 function scrollWorking(dir){const e=$("workingScroll");if(e)e.scrollBy({left:dir*430,behavior:"smooth"})}
 function scrollBottom(dir){const e=$("bottomScroll");if(e)e.scrollBy({left:dir*430,behavior:"smooth"})}
-window.EktaAccounts={driverFilter,exportDriverExcel,exportEmiExcel,emiFilter,emiDate,exportEmi,backfillBalances,historyChange,historyPreset,historyGroup,historyPage,historyClear,exportHistory,getVickyTrucks:()=>state.trucks.map(t=>t.truck_number).filter(Boolean),exportStatementExcel,getReviewSnapshot:()=>({bank:state.selectedBank,rows:state.rows.map(r=>({date:r.date,narration:r.narration,reference:r.reference,debit:r.debit,credit:r.credit,bank_transaction_id:r.bank_transaction_id}))}),showTab,analyze,analyzeAI,resetStatement,bankSelectionChanged,confirmRow,suspenseRow,setRemark,setLitres,setOriginalRef,setChoice,setDriverText,setVendorCode,toggleReview,refreshReview,setPartyCode,setTruckText,searchCategory,filterTruck,renderGeneric,editLedgerRow,cancelLedgerEdit,saveLedgerEdit,tripSuggest,linkTrip,refresh,scrollWorking,scrollBottom};
+window.EktaAccounts={directoryFilter,generalFilter,exportGeneral,driverFilter,exportDriverExcel,exportEmiExcel,emiFilter,emiDate,exportEmi,backfillBalances,historyChange,historyPreset,historyGroup,historyPage,historyClear,exportHistory,getVickyTrucks:()=>state.trucks.map(t=>t.truck_number).filter(Boolean),exportStatementExcel,getReviewSnapshot:()=>({bank:state.selectedBank,rows:state.rows.map(r=>({date:r.date,narration:r.narration,reference:r.reference,debit:r.debit,credit:r.credit,bank_transaction_id:r.bank_transaction_id}))}),showTab,analyze,analyzeAI,resetStatement,bankSelectionChanged,confirmRow,suspenseRow,setRemark,setLitres,setOriginalRef,setChoice,setDriverText,setVendorCode,toggleReview,refreshReview,setPartyCode,setTruckText,searchCategory,filterTruck,renderGeneric,editLedgerRow,cancelLedgerEdit,saveLedgerEdit,tripSuggest,linkTrip,refresh,scrollWorking,scrollBottom};
 initSuggestions();bind();loadMasters();renderRows();renderDashboard();
 })();
