@@ -539,9 +539,14 @@ function renderMonthlyFlow(){
   const key=String(r.transaction_date||"").slice(0,7),m=byMonth.get(key);if(!m)continue;
   m.income+=num(r.credit);m.out+=num(r.debit);
  }
- const max=Math.max(1,...months.flatMap(m=>[m.income,m.out]));
- host.innerHTML=`<div style="display:grid;grid-template-columns:repeat(6,minmax(90px,1fr));gap:16px;min-width:630px;align-items:end">${months.map(m=>`<div style="text-align:center"><div style="height:155px;display:flex;align-items:flex-end;justify-content:center;gap:7px;border-bottom:1px solid #dce5ef;padding:0 8px"><div title="Money In: ${money(m.income)}" style="width:29px;min-height:${m.income?3:0}px;height:${m.income/max*145}px;background:#24527a;border-radius:4px 4px 0 0"></div><div title="Money Out: ${money(m.out)}" style="width:29px;min-height:${m.out?3:0}px;height:${m.out/max*145}px;background:#8a9aac;border-radius:4px 4px 0 0"></div></div><div style="font-size:11px;font-weight:700;color:#334155;margin-top:8px">${m.label}</div><div style="font-size:10px;color:#64748b">${money(m.income)} in</div><div style="font-size:10px;color:#64748b">${money(m.out)} out</div></div>`).join("")}</div>`;
- note.textContent=state.accountLoadError?`Bank data unavailable: ${state.accountLoadError}`:"Shows last 6 months from loaded confirmed bank records (all loaded entries). Not a full profit/loss statement.";
+ const peak=Math.max(1,...months.flatMap(m=>[m.income,m.out]));
+ const power=10**Math.floor(Math.log10(peak/4));
+ const step=Math.ceil(peak/4/power)*power, max=step*4;
+ const totalIn=months.reduce((v,m)=>v+m.income,0),totalOut=months.reduce((v,m)=>v+m.out,0);
+ const signed=v=>(v<0?"−":"+")+money(Math.abs(v));
+ const axis=v=>v>=10000000?`₹${+(v/10000000).toFixed(2)} Cr`:v>=100000?`₹${+(v/100000).toFixed(2)} L`:v>=1000?`₹${+(v/1000).toFixed(1)} K`:money(v);
+ host.innerHTML=`<div class="flow-summary">${[["Money In",money(totalIn),"in"],["Money Out",money(totalOut),"out"],["Net Cash Flow",signed(totalIn-totalOut),totalIn>=totalOut?"in":"out"]].map(([label,value,cls])=>`<div class="flow-metric ${cls}"><span>${label}</span><strong>${value}</strong></div>`).join("")}</div><div class="flow-scroll"><div class="flow-chart"><div class="flow-axis">${[4,3,2,1,0].map(i=>`<span>${axis(i*step)}</span>`).join("")}</div><div class="flow-months">${months.map(m=>`<div class="flow-month"><div class="flow-plot">${[0,25,50,75,100].map(v=>`<i style="bottom:${v}%"></i>`).join("")}<div class="flow-bars"><div class="flow-bar in" tabindex="0" aria-label="${m.label} money in ${money(m.income)}" title="Money In: ${money(m.income)}" style="height:${Math.max(0,m.income/max*100)}%"></div><div class="flow-bar out" tabindex="0" aria-label="${m.label} money out ${money(m.out)}" title="Money Out: ${money(m.out)}" style="height:${Math.max(0,m.out/max*100)}%"></div></div></div><strong class="flow-label">${m.label}</strong><div class="flow-values"><span class="in">${money(m.income)}</span><span class="out">${money(m.out)}</span><span class="flow-net">Net ${signed(m.income-m.out)}</span></div></div>`).join("")}</div></div></div>`;
+ if(note)note.textContent=state.accountLoadError?`Bank data unavailable: ${state.accountLoadError}`:"Last 6 months · Loaded bank records excluding transfers, reversals and suspense · Cash Book excluded · Not profit/loss.";
 }
 function showTab(tab){
  if(state.tab!==tab){generalFilters={from:"",to:"",bank:""};ledgerEditId=null;Object.assign(emiFilters,{bank:"",finance:"",from:"",to:"",mapping:""});}
