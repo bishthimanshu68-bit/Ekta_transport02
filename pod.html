@@ -117,13 +117,41 @@ th,td{padding:10px;border-bottom:1px solid #edf1f6;text-align:left;white-space:n
 #podTripModal .footer{padding-top:16px;margin-top:20px;border-top:1px solid #e4ebf4}
 #podTripModal .footer .btn.green{min-height:40px;padding:9px 18px}
 @media(max-width:650px){#podTripModal .mb{padding:12px}#podTripModal .pod-popup-grid{grid-template-columns:1fr;gap:10px}#podTripModal .pod-popup-empty{display:none}#podTripModal .pod-popup-truck{max-width:100%!important}}
+.pod-doc-panel{min-width:0}.pod-doc-summary{padding:12px;background:#f2f6fb;border-radius:8px;line-height:1.8}.pod-doc-detail{border:1px solid #d4e0ed;border-radius:9px;padding:12px;margin-top:9px}.pod-doc-detail summary{cursor:pointer;font-weight:800;color:#173653;margin-bottom:10px}.pod-doc-detail .footer{flex-wrap:wrap}
 </style>
-</head>
+<style>#podUnloadingSummary{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:12px 0;color:#243d58}#podUnloadingSummary>div,#podUnloadingSummary>details,.pod-unload-panel{background:#fff;border:1px solid #dce5ef;border-radius:9px;padding:12px}#podUnloadingSummary small{display:block;font-size:10px;color:#64748b}#podUnloadingSummary strong{display:block;font-size:20px;margin-top:5px}#podUnloadingSummary details{max-height:200px;overflow:auto;font-size:12px}.pod-unload-panel{font-size:12px;line-height:1.7}</style><style>
+#podModule{--bg:#f1f5f9;--navy:#19344e;--line:#dce5ee;color:#243247}
+#podModule .wrap{padding:18px 22px;max-width:1900px}
+#podModule .top{background:#19344e;color:white;border-radius:13px;padding:20px 24px;margin-bottom:16px}
+#podModule .title h1{color:white;font-size:24px;font-weight:750;letter-spacing:-.5px}#podModule .title p{color:#c4d3e1;font-size:12px;margin-top:6px}
+#podModule .top .btn{background:#294a66;border-color:#537087;color:white;min-height:38px}#podModule .top .btn:hover{background:#385c79}
+#podModule .toolbar{background:white;border:1px solid var(--line);border-radius:11px;padding:13px;margin:14px 0;align-items:center;gap:8px}
+#podModule .toolbar input,#podModule .toolbar select{font-size:12px;background:#f8fafc;border-color:#dce5ee}#podModule .toolbar input:focus,#podModule .toolbar select:focus{outline:2px solid #9bb9d3}
+#podModule .cards{gap:12px;margin:0 0 15px}#podModule .card{min-height:91px;border-radius:10px;padding:15px 17px;border-left:4px solid #47749e;box-shadow:none}#podModule .card small{font-size:11px;letter-spacing:.25px}#podModule .card strong{font-size:27px;margin-top:9px}#podModule .c-pending{border-left-color:#b48639}#podModule .c-received{border-left-color:#28816d}#podModule .c-verified{border-left-color:#8065a3}
+#podModule .finance-section{background:#e8eef5;border:1px solid #d6e1eb;border-radius:12px;padding:13px 15px;margin-bottom:15px}#podModule .section-label{font-size:13px;font-weight:750;color:#243d58;display:flex;align-items:center;gap:8px;margin:0 0 10px}#podModule .section-label:before{content:'';height:16px;width:4px;border-radius:3px;background:#47749e}#podModule .section-label span{font-size:11px;color:#68758a;font-weight:400}
+#podModule #podUnloadingSummary{grid-template-columns:repeat(4,minmax(0,1fr));margin:0;gap:10px}#podModule #podUnloadingSummary>div,#podModule #podUnloadingSummary>details{min-height:79px;padding:13px 15px;border-radius:9px}#podModule #podUnloadingSummary strong{font-size:23px;font-variant-numeric:tabular-nums;color:#19344e}#podModule #podUnloadingSummary>div:first-child strong{color:#166b55}#podModule #podUnloadingSummary>div:nth-child(3) strong{color:#95621f}#podModule #podUnloadingSummary summary{cursor:pointer;font-weight:650;color:#315d89}
+#podModule .sendbar{background:transparent;border:0;padding:5px 2px;margin-bottom:8px}#podModule .panel{border-radius:12px;box-shadow:0 3px 12px #19344e08}#podModule .ph{background:#fff;padding:15px 17px}#podModule .ph b{font-size:16px;color:#19344e}#podModule .tablewrap>table>thead>tr>th{background:#e8eff6;color:#344e69;font-size:11px;padding:12px 10px}#podModule #podRows>tr>td{padding:9px 10px;border-bottom-color:#e4eaf1}#podModule #podRows>tr:nth-child(even):not(.pod-inline-edit-row)>td{background:#f8fafc}#podModule #podRows>tr:hover:not(.pod-inline-edit-row)>td{background:#eef4fa}#podModule #podRows>tr>td:nth-child(2):has(.pod-market-box){background:#f0eafe}#podModule .truck{color:#245a89}#podModule .badge{border-radius:5px}#podModule .pod-icon{border-radius:7px}#podModule .btn.green{background:#24745e;border-color:#24745e}#podModule .top .btn.green{background:#294a66;border-color:#537087}#podModule #podTripModal .mh{background:#19344e;color:white}#podModule #podTripModal .mh b{color:white}#podModule .pod-doc-summary{background:#e8eef5}
+@media(max-width:1000px){#podModule #podUnloadingSummary{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:650px){#podModule .wrap{padding:10px}#podModule .top{padding:14px;flex-wrap:wrap}#podModule .title h1{font-size:20px}#podModule .card{padding:12px}#podModule #podUnloadingSummary strong{font-size:17px}#podModule .section-label{flex-wrap:wrap}}
+</style><style>
+/* Worksheet: one scroll container for both axes; frozen header and columns. */
+#podModule .tablewrap{max-height:70vh;max-height:70dvh;overflow:auto;position:relative;overscroll-behavior-x:contain;scrollbar-gutter:stable}
+#podModule .tablewrap>table>thead>tr>th{position:sticky;top:0;z-index:10;background:#19344e;color:#fff;font-size:12px;font-weight:800;padding:11px 10px;border-bottom:2px solid #426582;box-shadow:none}
+#podModule .tablewrap>table>thead>tr>th:nth-child(1),#podModule .tablewrap>table>thead>tr>th:nth-child(2),#podModule .tablewrap>table>thead>tr>th:nth-child(5){z-index:12;background:#19344e;color:#fff}
+#podModule #podRows>tr>td{padding:6px 9px;font-size:12px;line-height:1.35}
+#podModule #podRows>tr>td:nth-child(1),#podModule #podRows>tr>td:nth-child(5){font-weight:650;color:#243d58}
+#podModule #podRows .truck{font-weight:850;font-size:13px}
+#podModule .ph b{font-size:17px;font-weight:800}
+#podModule #podRows>tr>td:nth-child(2):has(.pod-market-box){background:#f0eafe}
+</style><style>
+#podModule .cards{gap:8px;margin-bottom:7px}#podModule .card,#podModule #podUnloadingSummary>button{min-height:60px;height:60px;padding:7px 12px;text-align:left;cursor:pointer;border-radius:8px;display:flex;flex-direction:column;justify-content:center;gap:3px;font-family:inherit;box-sizing:border-box;background:#fff;border-top:1px solid #dce5ef;border-right:1px solid #dce5ef;border-bottom:1px solid #dce5ef}
+#podModule .card small,#podModule #podUnloadingSummary small{font-size:10px;font-weight:700;letter-spacing:.15px}#podModule .card strong,#podModule #podUnloadingSummary strong{font-size:21px;margin:0;line-height:1.15}#podModule .section-label{margin-bottom:5px}#podModule .finance-section{padding:7px 9px;margin-bottom:7px}#podModule #podUnloadingSummary{gap:8px;grid-template-columns:repeat(3,minmax(0,1fr))}#podModule #podUnloadingSummary>button{border-left:3px solid #47749e;color:#19344e}#podModule #podUnloadingSummary>button:first-child{border-left-color:#28816d}#podModule #podUnloadingSummary>button:last-child{border-left-color:#b48639}#podModule button.card[aria-pressed=true],#podModule #podUnloadingSummary button[aria-pressed=true]{background:#eaf2fa;outline:2px solid #47749e;outline-offset:-2px}#podModule .card:hover,#podModule #podUnloadingSummary>button:hover{background:#f0f5fa}#podModule .card:focus-visible,#podModule #podUnloadingSummary>button:focus-visible{outline:2px solid #315d89}#podModule .sendbar{margin:4px 0;padding:5px 0}#podModule .tablewrap{max-height:calc(100dvh - 320px);min-height:160px}
+@media(max-width:650px){#podModule #podUnloadingSummary{grid-template-columns:repeat(2,minmax(0,1fr))}#podModule #podUnloadingSummary strong{font-size:17px}#podModule .tablewrap{max-height:55vh}}
+</style></head>
 <body>
 <section id="podModule">
 <div class="wrap">
 <div class="top">
-<div class="title"><h1>EKTA TRANSPORT — POD</h1><p>Proof of Delivery • All PODs in one worksheet • Date range and truck search</p></div>
+<div class="title"><h1>Proof of Delivery</h1><p>EKTA TRANSPORT / Operations & Billing Workspace</p></div>
 <div class="actions"><button class="btn green" onclick="window.EktaPOD.refresh()">↻ Refresh</button><button class="btn red" onclick="window.EktaPOD.closePOD()">← Dashboard</button></div>
 </div>
 
@@ -140,16 +168,17 @@ th,td{padding:10px;border-bottom:1px solid #edf1f6;text-align:left;white-space:n
 <select id="podStatus" onchange="window.EktaPOD.render()">
 <option value="">All POD Status</option><option value="PENDING">Pending</option><option value="RECEIVED">Received</option><option value="VERIFIED">Verified</option>
 </select>
-<button class="btn ngt-trigger" onclick="window.EktaPOD.openNGTRate()">₹ Add NGT Rate</button>
+<button class="btn" style="background:#19344e;color:white" onclick="EktaCourier.open()">Courier Dispatch</button><button class="btn ngt-trigger" onclick="window.EktaPOD.openNGTRate()">₹ Add NGT Rate</button>
 </div>
 
-<div class="cards">
-<div class="card c-total"><small>TOTAL SENT TO POD</small><strong id="podNTotal">0</strong></div>
-<div class="card c-pending"><small>POD PENDING</small><strong id="podNPending">0</strong></div>
-<div class="card c-received"><small>POD RECEIVED</small><strong id="podNReceived">0</strong></div>
-<div class="card c-verified"><small>POD VERIFIED</small><strong id="podNVerified">0</strong></div>
+<h2 class="section-label">POD Overview <span>Document status</span></h2><div class="cards">
+<button type="button" class="card c-total" data-pod-status="" onclick="EktaPOD.selectStatus(this.dataset.podStatus)"><small>TOTAL SENT TO POD</small><strong id="podNTotal">0</strong></button>
+<button type="button" class="card c-pending" data-pod-status="PENDING" onclick="EktaPOD.selectStatus(this.dataset.podStatus)"><small>POD PENDING</small><strong id="podNPending">0</strong></button>
+<button type="button" class="card c-received" data-pod-status="RECEIVED" onclick="EktaPOD.selectStatus(this.dataset.podStatus)"><small>POD RECEIVED</small><strong id="podNReceived">0</strong></button>
+<button type="button" class="card c-verified" data-pod-status="VERIFIED" onclick="EktaPOD.selectStatus(this.dataset.podStatus)"><small>POD VERIFIED</small><strong id="podNVerified">0</strong></button>
 </div>
 
+<section class="finance-section"><h2 class="section-label">Unloading Accounts <span>Actual payments &amp; editable billing charges</span></h2><div id="podUnloadingSummary"></div></section>
 <div class="sendbar">
 <div><b id="podDateText">Selected Loading Date</b><div class="mini">Trips sent from Final Report remain linked by the same Trip ID.</div></div>
 <div class="mini" id="podCountText">0 record(s)</div>
@@ -267,6 +296,22 @@ th,td{padding:10px;border-bottom:1px solid #edf1f6;text-align:left;white-space:n
  }
 })();
 </script>
-<script src="pod.js"></script>
+<script>
+(function(){
+ document.addEventListener('keydown',function(e){
+  if(e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||!['ArrowUp','ArrowDown'].includes(e.key))return;
+  if(e.target.closest?.('input,select,textarea,button,[contenteditable],.modal'))return;
+  const root=document.getElementById('podModule'), w=root?.querySelector('.tablewrap');
+  if(!w||!root.getClientRects().length||document.querySelector('.modal.show'))return;
+  const r=w.getBoundingClientRect();if(r.top<0||r.top>window.innerHeight*.65)return;
+  const d=e.key==='ArrowDown'?140:-140;
+  if(d<0?w.scrollTop<=0:w.scrollTop+w.clientHeight>=w.scrollHeight-1)return;
+  e.preventDefault();e.stopImmediatePropagation();w.scrollBy({top:d,behavior:'smooth'});
+ },true);
+})();
+</script>
+<div class="modal" id="podMappingModal"><div class="box" style="max-width:760px"><div class="mh"><b>Unlinked unloading payments</b><button class="x" onclick="EktaPOD.closeModal('podMappingModal')">×</button></div><div class="mb" id="podMappingRows" style="max-height:65vh;overflow:auto"></div></div></div><style>#courierModal .box{width:95vw;max-width:1100px}#courierModal .mb{max-height:80vh;overflow:auto}#courierModal input:not([type=checkbox]),#courierModal select,#courierModal textarea{border:1px solid #ccd8e4;border-radius:6px;padding:7px;box-sizing:border-box}#courierModal textarea{width:100%;min-height:65px}#courierModal table{width:100%;border-collapse:collapse}#courierModal th,#courierModal td{padding:7px;border-bottom:1px solid #dce5ef;text-align:left}#courierModal th{background:#19344e;color:white}#courierModal h3{font-size:14px;color:#19344e;margin:15px 0 7px}#courierModal .cg{display:grid;grid-template-columns:1fr 1fr;gap:10px}#courierModal label{display:block;font-size:12px;font-weight:600}#courierModal .mb{overscroll-behavior:contain}#courierModal .courierImportTable{table-layout:fixed;min-width:0;font-size:12px}#courierModal .courierImportTable td{white-space:normal;overflow-wrap:anywhere;vertical-align:top}#courierModal .courierImportTable th:nth-child(1){width:5%}#courierModal .courierImportTable th:nth-child(2){width:20%}#courierModal .courierImportTable th:nth-child(3){width:12%}#courierModal .courierImportTable th:nth-child(4){width:22%}#courierModal .courierImportTable th:nth-child(6){width:13%}#courierModal .courierCode,#courierModal .courierImportTable select{width:100%;min-width:0}#courierMsg{color:#97551a;white-space:pre-wrap}</style>
+<div class="modal" id="courierModal"><div class="box"><div class="mh"><b>Courier Dispatch · Transporter POD</b><button class="x" onclick="EktaPOD.closeModal('courierModal')">×</button></div><div class="mb" tabindex="0"><p id="courierMsg" role="status"></p><details open><summary><b>Import Transporter Addresses (Excel)</b></summary><p>Upload CORRIER ADDRESS SHEET.xlsx — Sheet2: PARTY NAME, ADDRESS, CONTACTS. Review matches and save to Supabase.</p><input id="courierFile" type="file" accept=".xlsx,.xls,.csv"><button class="btn" onclick="EktaCourier.importPreview()">Preview</button><button class="btn" id="courierImportSave" disabled onclick="EktaCourier.importSave()">Save matched addresses</button><table class="courierImportTable"><thead><tr><th>Row</th><th>Excel Party</th><th>Party Code</th><th>ERP Transporter / Branch</th><th>Address / Contacts</th><th>Result</th></tr></thead><tbody id="courierImportRows"></tbody></table></details><h3>Prepare Dispatch</h3><select id="courierParty" onchange="EktaCourier.render()" style="width:100%"></select><div class="cg"><div><label>Recipient address</label><textarea id="courierAddress"></textarea><label>Mobile</label><input id="courierPhone"><button class="btn" onclick="EktaCourier.addressSave()">Save address</button></div><div><label>Ekta Transport sender address &amp; phone</label><textarea id="courierSender"></textarea><label>Dispatch date</label><input type="date" id="courierDate"><input id="courierCompany" placeholder="Courier company"><input id="courierDocket" placeholder="Docket no. (optional)"></div></div><h3>Received / Verified PODs</h3><button class="btn" onclick="document.querySelectorAll('.courierPick').forEach(x=>x.checked=true)">Select all</button><table><thead><tr><th>Select</th><th>Vehicle</th><th>Route</th><th>Program date</th><th>Physical POD count</th></tr></thead><tbody id="courierTrips"></tbody></table><button class="btn" id="courierSave" disabled onclick="EktaCourier.save()">Confirm dispatch</button><h3>Dispatch History</h3><table><thead><tr><th>Date</th><th>Transporter</th><th>PODs</th><th>Docket</th><th>Print</th></tr></thead><tbody id="courierHistory"></tbody></table></div></div></div>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script><script src="pod.js"></script>
 </body>
 </html>
