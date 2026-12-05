@@ -556,7 +556,12 @@
             </div>
 
 
-            <div class="overflow-x-auto">
+            <div class="fleet-alert-filters">
+<label>Vehicle Number<input id="fleetAlertTruck" placeholder="Search vehicle" oninput="window.EktaFleet.renderAlerts()"></label>
+<label>Document<select id="fleetAlertDoc" onchange="window.EktaFleet.renderAlerts()"><option value="">All documents</option></select></label>
+<label>Expiry Status<select id="fleetAlertStatus" onchange="window.EktaFleet.renderAlerts()"><option value="">All statuses</option><option value="expired">Expired</option><option value="critical">0–5 days</option><option value="soon">6–10 days</option><option value="warning">11–20 days</option><option value="upcoming">21–30 days</option></select></label>
+<button type="button" onclick="window.EktaFleet.clearAlertFilters()">Clear</button><strong id="fleetAlertCount" aria-live="polite"></strong></div>
+<div class="fleet-alert-scroll overflow-x-auto">
 
                 <table class="w-full text-left border-collapse">
 
@@ -975,6 +980,7 @@
         <button type="button" onclick="window.EktaFleet.downloadCurrentDocument()" class="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">
           <i class="fa-solid fa-download mr-1.5"></i>Download
         </button>
+        <button type="button" onclick="window.EktaFleet.shareCurrentDocument()" class="fleet-wa"><i class="fa-brands fa-whatsapp"></i> WhatsApp Share</button>
         <button type="button" onclick="window.EktaFleet.removeDocument()" class="px-3 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold">
           <i class="fa-solid fa-trash-can mr-1.5"></i>Remove
         </button>
@@ -2884,6 +2890,7 @@ async function deleteTruck(id) {
                         </button>
                         <button type="button" onclick="window.EktaFleet.downloadDocument('${escapeAttr(truck.id)}','${doc.key}')"
                             class="fleet-doc-icon fleet-doc-download" title="Download"><i class="fa-solid fa-download"></i></button>
+                        <button type="button" onclick="window.EktaFleet.shareDocument('${escapeAttr(truck.id)}','${doc.key}')" class="fleet-wa" title="Share document on WhatsApp"><i class="fa-brands fa-whatsapp"></i></button>
                         <button type="button" onclick="window.EktaFleet.removeDocument('${escapeAttr(truck.id)}','${doc.key}')"
                             class="fleet-doc-icon fleet-doc-remove" title="Remove"><i class="fa-solid fa-trash-can"></i></button>
                     </div>` : `
@@ -3527,6 +3534,23 @@ function updateExpiryBadgeUI(
         await downloadDocument(currentDocument.truckId, currentDocument.docKey);
     }
 
+    function shareCurrentDocument(){ if(currentDocument) shareDocument(currentDocument.truckId,currentDocument.docKey); }
+    async function shareDocument(truckId,docKey){
+        const truck=findTruckById(truckId); if(!truck)return;
+        const dialog=document.createElement("dialog"); dialog.className="fleet-share-dialog";
+        dialog.innerHTML='<h3>WhatsApp · Share document</h3><p>Preparing original file…</p><div><button type="button" data-close>Cancel</button><button type="button" data-send disabled>Share file</button></div>';
+        document.body.append(dialog); dialog.addEventListener("close",()=>dialog.remove(),{once:true}); dialog.querySelector("[data-close]").onclick=()=>dialog.close(); dialog.showModal();
+        try{
+            const record=await getLatestDocumentRecord(truck.id,docKey); const signed=await getDocumentSignedUrl(record);
+            const response=await fetch(signed.url); if(!response.ok)throw Error("Download failed");
+            const blob=await response.blob(); const name=record.file_name||"document"; const file=new File([blob],name,{type:blob.type||(/\.pdf$/i.test(name)?"application/pdf":"application/octet-stream")});
+            if(!dialog.isConnected)return;
+            const native=!!(navigator.share&&navigator.canShare&&navigator.canShare({files:[file]}));
+            const btn=dialog.querySelector("[data-send]"); dialog.querySelector("p").textContent=native?`${name} — choose WhatsApp in the share menu.`:`${name} — download the original file, then attach it in WhatsApp Web.`;
+            btn.textContent=native?"Share file":"Download & open WhatsApp";btn.disabled=false;
+            btn.onclick=async()=>{try{if(native){await navigator.share({files:[file]});}else{const url=URL.createObjectURL(file);const a=document.createElement("a");a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);window.open("https://web.whatsapp.com/","_blank","noopener");}dialog.close();}catch(e){if(e.name!=="AbortError")dialog.querySelector("p").textContent="Sharing failed. Please use Download and attach manually.";}};
+        }catch(e){if(dialog.isConnected)dialog.querySelector("p").textContent="Document could not be prepared. Please try again.";}
+    }
     function replaceDocument() {
         if (!currentDocument) return;
         const truckId = currentDocument.truckId;
@@ -4246,6 +4270,7 @@ async function downloadDocument(truckId, docKey) {
         return `<span class="inline-flex items-center px-2 py-1 rounded-md font-bold text-[10px] ${classes}">${escapeHTML(label)}</span>`;
     }
 
+    function clearAlertFilters(){ ["fleetAlertTruck","fleetAlertDoc","fleetAlertStatus"].forEach(id=>{if(qs(id))qs(id).value="";}); renderAlerts(); }
     function renderAlerts() {
 
         const body =
@@ -4255,8 +4280,14 @@ async function downloadDocument(truckId, docKey) {
         if (!body) return;
 
 
-        const alerts =
-            collectAlerts();
+        const all = collectAlerts();
+        const docSelect = qs("fleetAlertDoc");
+        if (docSelect && docSelect.options.length === 1) DOC_TYPES.filter(d=>!documentHasNoExpiry(d.key)).forEach(d=>docSelect.add(new Option(d.label,d.key)));
+        const norm = v=>String(v||"").toUpperCase().replace(/[^A-Z0-9]/g, "");
+        const truck = norm(qs("fleetAlertTruck")?.value), doc = docSelect?.value, status = qs("fleetAlertStatus")?.value;
+        const group = n=>n<0?"expired":n<=5?"critical":n<=10?"soon":n<=20?"warning":"upcoming";
+        const alerts = all.filter(x=>(!truck||norm(x.truckNo).includes(truck))&&(!doc||x.documentKey===doc)&&(!status||group(x.status.days)===status));
+        if(qs("fleetAlertCount")) qs("fleetAlertCount").textContent = `${alerts.length} of ${all.length} alerts`;
 
 
         body.innerHTML = "";
@@ -4320,12 +4351,13 @@ async function downloadDocument(truckId, docKey) {
 
                     <button
                         type="button"
-                        onclick="window.EktaFleet.openTruckDocument('${escapeAttr(item.truckId)}','${escapeAttr(item.documentKey)}')"
+                        onclick="window.EktaFleet.viewDocument('${escapeAttr(item.truckId)}','${escapeAttr(item.documentKey)}')"
                         class="px-2.5 py-1 bg-blue-50 hover:bg-blue-600 hover:text-white text-blue-700 rounded font-bold"
                     >
                         <i class="fa-solid fa-eye mr-1"></i>
-                        Open
+                        View
                     </button>
+                    <button type="button" onclick="window.EktaFleet.openOCRReplace('${escapeAttr(item.truckId)}','${escapeAttr(item.documentKey)}')" class="ml-1 px-2.5 py-1 bg-violet-50 hover:bg-violet-600 hover:text-white text-violet-700 rounded font-bold" title="Replace with OCR Review"><i class="fa-solid fa-rotate mr-1"></i>Replace</button>
 
                 </td>
 
@@ -6212,8 +6244,14 @@ async function downloadDocument(truckId, docKey) {
 
     function updateCardSummaries() {
 
-        const alerts =
-            collectAlerts();
+        const all = collectAlerts();
+        const docSelect = qs("fleetAlertDoc");
+        if (docSelect && docSelect.options.length === 1) DOC_TYPES.filter(d=>!documentHasNoExpiry(d.key)).forEach(d=>docSelect.add(new Option(d.label,d.key)));
+        const norm = v=>String(v||"").toUpperCase().replace(/[^A-Z0-9]/g, "");
+        const truck = norm(qs("fleetAlertTruck")?.value), doc = docSelect?.value, status = qs("fleetAlertStatus")?.value;
+        const group = n=>n<0?"expired":n<=5?"critical":n<=10?"soon":n<=20?"warning":"upcoming";
+        const alerts = all.filter(x=>(!truck||norm(x.truckNo).includes(truck))&&(!doc||x.documentKey===doc)&&(!status||group(x.status.days)===status));
+        if(qs("fleetAlertCount")) qs("fleetAlertCount").textContent = `${alerts.length} of ${all.length} alerts`;
 
 
         const tracked =
@@ -7235,6 +7273,7 @@ async function downloadDocument(truckId, docKey) {
         downloadCurrentDocument,
 
         downloadDocument,
+        renderAlerts, clearAlertFilters, shareDocument, shareCurrentDocument,
 
         openTruckDocument,
 
@@ -7824,4 +7863,9 @@ async function downloadDocument(truckId, docKey) {
 #fleetModule #fleetSectionDocuments #fleetDocsFloatingHeaderPinned {position:absolute;left:0;top:0;height:100%;display:flex;background:#f6f8fc;box-shadow:5px 0 10px -7px rgba(15,23,42,.35);}
 #fleetModule #fleetSectionDocuments .fleet-doc-fh-pinned-cell {background:#f6f8fc;}
 #fleetDocumentModal.hidden, #fleetMediaModal.hidden {display:none !important;}
+</style>
+
+<style id="fleet-final-ui">
+.fleet-alert-filters{display:flex;align-items:end;gap:12px;flex-wrap:wrap;padding:12px 16px;background:#f8fafc;border-bottom:1px solid #dbe3ed}.fleet-alert-filters label{display:grid;gap:4px;font-size:11px;font-weight:700;color:#475569}.fleet-alert-filters input,.fleet-alert-filters select,.fleet-alert-filters button{height:34px;border:1px solid #cbd5e1;border-radius:6px;background:white;padding:0 10px;font-size:12px;color:#172f49}.fleet-alert-filters strong{margin-left:auto;align-self:center;color:#17354e;font-size:12px}.fleet-alert-scroll{max-height:65vh;overflow:auto}.fleet-alert-scroll thead th{position:sticky;top:0;background:#17354e;color:white;z-index:2}.fleet-alert-scroll tbody tr:nth-child(even){background:#f5f8fb}.fleet-alert-scroll td{padding-top:9px;padding-bottom:9px}.fleet-wa{display:inline-flex;align-items:center;gap:6px;background:#e6f8ee;color:#087d49;border:1px solid #b7e7cc;border-radius:7px;padding:7px 10px;font-size:12px;font-weight:700}.fleet-wa:hover{background:#087d49;color:white}
+#fleetDocumentModal>div{width:min(1100px,96vw);max-width:96vw;max-height:92vh;display:flex;flex-direction:column}#fleetDocumentModal>div>div:first-child{background:#17354e;color:white;flex-shrink:0}#fleetDocumentModalTitle{color:white}#fleetDocumentModalSub{color:#cbd5e1}#fleetDocumentStage{min-height:0;flex:1;padding:8px}#fleetDocumentStage iframe{height:65vh}#fleetDocumentModal>div>div:last-child{padding:10px 14px;flex-shrink:0}.fleet-share-dialog{position:fixed;inset:0;margin:auto;width:min(440px,92vw);border:1px solid #cbd5e1;border-radius:12px;padding:20px;background:white;color:#17354e;box-shadow:0 16px 50px #0004}.fleet-share-dialog::backdrop{background:#0f172a99}.fleet-share-dialog h3{font-weight:800;margin-bottom:12px}.fleet-share-dialog p{font-size:13px;overflow-wrap:anywhere}.fleet-share-dialog div{display:flex;justify-content:end;gap:8px;margin-top:18px}.fleet-share-dialog button{padding:8px 12px;border:1px solid #cbd5e1;border-radius:6px}.fleet-share-dialog button[data-send]{background:#087d49;color:white}.fleet-share-dialog button:disabled{opacity:.5}
 </style>
