@@ -277,7 +277,7 @@ html,body{max-width:100%;overflow-x:hidden}#ektaFuelModule,#fuelHpclPanel{min-wi
 </div>
 
 <div id="pumpLedgerPanel" class="hidden bg-white rounded-xl border border-slate-200 shadow-sm p-4 space-y-3">
- <div class="flex flex-wrap justify-between items-center gap-2"><div><h3 class="font-bold text-lg text-slate-800">Pump · Daily Register & Ledger</h3><p class="text-xs text-slate-500">Pump accounts · Daily transactions · Running balance</p></div><div class="flex flex-wrap items-end gap-2 border-l border-slate-200 pl-3"><label class="text-xs font-semibold text-slate-600">From Date<input type="date" id="pumpFrom" class="block mt-1 border border-slate-300 rounded-lg px-2 py-2 text-xs bg-white"></label><label class="text-xs font-semibold text-slate-600">To Date<input type="date" id="pumpTo" class="block mt-1 border border-slate-300 rounded-lg px-2 py-2 text-xs bg-white"></label><button type="button" id="pumpExportAllExcel" class="rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold px-4 py-2 min-h-[36px]">Export All Pumps Excel</button></div><span class="text-xs bg-amber-50 text-amber-800 border border-amber-200 rounded px-2 py-1"><span id="pumpCloudStatus">Connecting to Supabase…</span></span></div>
+ <div class="flex flex-wrap justify-between items-center gap-2"><div><h3 class="font-bold text-lg text-slate-800">Pump · Daily Register & Ledger</h3><p class="text-xs text-slate-500">Pump accounts · Daily transactions · Running balance</p></div><div class="flex flex-wrap items-end gap-2 border-l border-slate-200 pl-3"><button type="button" id="pumpExportAllExcel" class="rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold px-4 py-2 min-h-[36px]">Export All Pumps Excel</button></div><span class="text-xs bg-amber-50 text-amber-800 border border-amber-200 rounded px-2 py-1"><span id="pumpCloudStatus">Connecting to Supabase…</span></span></div>
  <div class="pump-workspace"><aside class="pump-side-nav" aria-label="Pump ledger navigation"><div class="pump-side-heading"><i class="fa-solid fa-gas-pump"></i><span>PUMP MASTER<small>Manage fuel pumps</small></span></div><button type="button" id="pumpAdd" class="pump-add-sidebar" aria-label="Add new pump"><i class="fa-solid fa-plus"></i> Add Pump</button><div id="pumpTabs" role="tablist" aria-label="Pump names"></div><p id="pumpEmptySide" class="pump-empty-side">No pumps added yet.<br>Use <b>+ Add Pump</b> to create your first pump.</p></aside><div class="pump-workspace-content"> <form id="pumpAddForm" class="hidden rounded-xl border border-blue-200 bg-white p-5 text-sm shadow-sm space-y-4">
  <div class="flex items-center gap-3 border-b border-slate-100 pb-3"><span class="bg-blue-50 text-blue-700 rounded-lg p-3"><i class="fa-solid fa-gas-pump"></i></span><div><h3 id="pumpFormTitle" class="font-bold text-lg text-slate-800">Add New Pump</h3><p class="text-xs text-slate-500">Pump details and opening settings</p></div></div>
  <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
@@ -310,8 +310,8 @@ html,body{max-width:100%;overflow-x:hidden}#ektaFuelModule,#fuelHpclPanel{min-wi
  <label class="text-xs">Amount ₹<input required id="pumpAmountInput" type="number" min="0.01" step="0.01" class="pump-input mt-1" placeholder="Auto / manual"></label>
  </div><div class="flex flex-wrap gap-2 items-end"><label class="text-xs">Payment Source<select id="pumpPaySource" class="pump-input mt-1" disabled><option value="">Select Source</option><option value="HPCL OTP">HPCL OTP</option><option value="Bank">Bank Statement</option><option value="Cash">Cash</option><option value="Other">Other</option></select></label><label class="text-xs flex-1 min-w-[180px]">Remarks<input id="pumpRemarks" class="pump-input mt-1" placeholder="WhatsApp instruction / notes"></label><button type="submit" class="bg-emerald-700 text-white rounded px-4 py-2 text-xs font-bold">Save Entry</button><button type="reset" class="border rounded px-3 py-2 text-xs">Clear</button></div></form>
  <div class="rounded-lg border border-indigo-200 bg-indigo-50 p-3 space-y-2 text-xs" id="pumpMonthlyTdsBox"><div class="font-bold text-sm text-indigo-900">Month-end TDS — Purchase Based</div><div class="flex flex-wrap gap-3 items-end"><label>Purchase Month<input id="pumpTdsMonth" type="month" class="pump-input mt-1"></label><label>TDS Rate % (accountant-approved)<input id="pumpTdsPercent" type="number" min="0" max="100" step="0.001" value="0" class="pump-input mt-1 w-28"></label><button type="button" id="pumpTdsCalculate" class="bg-indigo-700 text-white rounded px-3 py-2">Calculate Monthly TDS</button><button type="button" id="pumpTdsPost" class="bg-emerald-700 text-white rounded px-3 py-2" disabled>Confirm & Post TDS</button></div><p id="pumpTdsPreview" class="text-indigo-900">Choose month and applicable TDS rate, then Calculate. Only this pump's diesel purchase amount counts; payments and opening balance are excluded.</p><p class="text-amber-800">TDS is posted only after confirmation. Tax applicability, thresholds, base and rate must be checked by your accountant. One monthly TDS posting per pump.</p></div>
- <div class="text-xs text-slate-600">Opening Balance: <b id="pumpOpeningDisplay">₹0</b> · TDS adjusted: <b id="pumpTdsDisplay">₹0</b> · Positive balance = payable to pump; negative = advance.</div><div class="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs"><div class="rounded bg-blue-50 p-3">Diesel Litres<br><b id="pumpSumLitres" class="text-base">0</b></div><div class="rounded bg-amber-50 p-3">Diesel Net ₹<br><b id="pumpSumDiesel" class="text-base">₹0</b></div><div class="rounded bg-emerald-50 p-3">Payments ₹<br><b id="pumpSumPayments" class="text-base">₹0</b></div><div class="rounded bg-slate-100 p-3">Total Pump Balance ₹ (all dates)<br><b id="pumpSumDue" class="text-base">₹0</b></div></div>
- <div class="flex flex-wrap gap-2 items-end"><label class="text-xs">Search Truck / Slip<input id="pumpSearch" class="pump-input mt-1" placeholder="Search"></label><button type="button" id="pumpClearFilters" class="border rounded px-3 py-2 text-xs">Clear Filters</button></div>
+ <div class="text-xs text-slate-600">Period Opening Balance: <b id="pumpOpeningDisplay">₹0</b> · TDS adjusted: <b id="pumpTdsDisplay">₹0</b> · Positive balance = payable to pump; negative = advance.</div><div class="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs"><div class="rounded bg-blue-50 p-3">Diesel Litres<br><b id="pumpSumLitres" class="text-base">0</b></div><div class="rounded bg-amber-50 p-3">Diesel Net ₹<br><b id="pumpSumDiesel" class="text-base">₹0</b></div><div class="rounded bg-emerald-50 p-3">Payments ₹<br><b id="pumpSumPayments" class="text-base">₹0</b></div><div class="rounded bg-slate-100 p-3">Total Pump Balance ₹ (all dates)<br><b id="pumpSumDue" class="text-base">₹0</b></div></div>
+ <div class="flex flex-wrap gap-2 items-end"><label class="text-xs">Search Truck / Slip<input id="pumpSearch" class="pump-input mt-1" placeholder="Search"></label><label class="text-xs font-semibold text-slate-600">From Date<input type="date" id="pumpFrom" class="block mt-1 border border-slate-300 rounded-lg px-2 py-2 text-xs bg-white"></label><label class="text-xs font-semibold text-slate-600">To Date<input type="date" id="pumpTo" class="block mt-1 border border-slate-300 rounded-lg px-2 py-2 text-xs bg-white"></label><button type="button" id="pumpSingleExcel" class="rounded-lg bg-emerald-700 text-white px-4 py-2 text-xs font-bold min-h-[36px]">Export This Pump Excel</button><span class="text-xs text-slate-500 self-center">Excel uses full date range</span><button type="button" id="pumpClearFilters" class="border rounded px-3 py-2 text-xs">Clear Filters</button></div>
  <div class="ekta-ledger-scroll overflow-auto max-h-[550px] rounded-lg border" tabindex="0" aria-label="Pump ledger table, scroll vertically and horizontally"><table class="pump-ledger-table w-full min-w-[1250px] text-xs"><thead class="bg-slate-100 sticky top-0"><tr><th class="p-2 text-left">Date</th><th class="p-2 text-left">Particulars</th><th class="p-2 text-left">Slip / Ref</th><th class="p-2 text-left">Vehicle</th><th class="p-2 text-right">Litres</th><th class="p-2 text-right">Rate</th><th class="p-2 text-right">Discount</th><th class="p-2 text-right">Debit ₹</th><th class="p-2 text-right">Credit ₹</th><th class="p-2 text-right">Running Balance ₹</th><th class="p-2 text-left">Remarks</th><th class="p-2 text-left">Action</th></tr></thead><tbody id="pumpRows"></tbody></table></div>
  
 </div></div></div>
@@ -792,10 +792,10 @@ el('hpExport').addEventListener('click',()=>{if(!view.length)return message('No 
   shown=getView().slice().sort((a,b)=>(b.date+' '+(b.time||'00:00:00')).localeCompare(a.date+' '+(a.time||'00:00:00'))||(Number(b.created)||0)-(Number(a.created)||0));
   let litres=0,diesel=0,payments=0,adjust=0,tds=0;
   for(const r of shown){if(r.kind==='DIESEL'){litres+=r.litres;diesel+=r.amount}else if(r.kind==='PAYMENT')payments+=r.amount;else if(r.kind==='TDS')tds+=r.amount;else adjust+=r.amount}
-  $('pumpSumLitres').textContent=litres.toFixed(3);$('pumpSumDiesel').textContent=cash(diesel);$('pumpSumPayments').textContent=cash(payments);$('pumpSumDue').textContent=cash((currentPump()?.opening||0)+state.entries.filter(r=>r.pumpId===current).reduce((n,r)=>n+(r.kind==='PAYMENT'||r.kind==='TDS'?-r.amount:r.amount),0));$('pumpOpeningDisplay').textContent=cash(currentPump()?.opening||0);$('pumpTdsDisplay').textContent=cash(tds);
+  $('pumpSumLitres').textContent=litres.toFixed(3);$('pumpSumDiesel').textContent=cash(diesel);$('pumpSumPayments').textContent=cash(payments);$('pumpSumDue').textContent=cash((currentPump()?.opening||0)+state.entries.filter(r=>r.pumpId===current).reduce((n,r)=>n+(r.kind==='PAYMENT'||r.kind==='TDS'?-r.amount:r.amount),0));$('pumpOpeningDisplay').textContent=cash((currentPump()?.opening||0)+state.entries.filter(r=>r.pumpId===current&&$('pumpFrom').value&&r.date<$('pumpFrom').value).reduce((n,r)=>n+(r.kind==='PAYMENT'||r.kind==='TDS'?-r.amount:r.amount),0));$('pumpTdsDisplay').textContent=cash(tds);
   const running=new Map();let runningTotal=currentPump()?.opening||0;for(const r of state.entries.filter(r=>r.pumpId===current).slice().sort((a,b)=>(a.date+' '+(a.time||'00:00:00')).localeCompare(b.date+' '+(b.time||'00:00:00'))||a.created-b.created)){runningTotal+=(r.kind==='PAYMENT'||r.kind==='TDS'?-r.amount:r.amount);running.set(r.id,runningTotal)}
   $('pumpRows').innerHTML=shown.map(r=>`<tr class="border-t"><td class="p-2 whitespace-nowrap">${esc(r.date)} ${esc(r.time||'')}</td><td class="p-2">${esc(r.kind==='PAYMENT'?'Payment Credit (Through '+(r.source==='Bank'?'Bank':r.source||'Unspecified')+')':r.kind==='DIESEL'?'Diesel Debit':r.kind==='TDS'?'TDS Adjustment (Monthly)':r.kind)}</td><td class="p-2">${esc(r.slip)}</td><td class="p-2 font-medium">${esc(r.vehicle)}</td><td class="p-2 text-right">${r.litres||''}</td><td class="p-2 text-right">${r.rate||''}</td><td class="p-2 text-right">${r.discount||''}</td><td class="p-2 text-right">${r.kind==='PAYMENT'||r.kind==='TDS'?'—':cash(r.amount)}</td><td class="p-2 text-right">${r.kind==='PAYMENT'||r.kind==='TDS'?cash(r.amount):'—'}</td><td class="p-2 text-right font-semibold">${cash(running.get(r.id))}</td><td class="p-2">${esc(r.remarks)}</td><td class="p-2"><button type="button" class="pump-action pump-edit" data-id="${esc(r.id)}">Edit</button><button type="button" class="pump-action pump-delete" data-id="${esc(r.id)}">Delete</button></td></tr>`).join('')||'<tr><td colspan="12" class="text-center text-slate-500 p-5">No entries yet. Start with New Manual Entry.</td></tr>';
-  say(`${shown.length} entries shown for ${currentPump()?.name||'pump'}.`);
+  say($('pumpFrom').value&&$('pumpTo').value&&$('pumpFrom').value>$('pumpTo').value?'From Date cannot be after To Date.':`${shown.length} entries shown for ${currentPump()?.name||'pump'}.`);
  }
  $('pumpTabs').addEventListener('click',e=>{const b=e.target.closest('[data-id]');if(b){current=b.dataset.id;$('pumpAddForm').classList.add('hidden');fillPumpSettings();render()}});
  let editingPumpId=null;
@@ -893,8 +893,11 @@ el('hpExport').addEventListener('click',()=>{if(!view.length)return message('No 
  ['pumpFrom','pumpTo','pumpSearch'].forEach(id=>$(id).addEventListener('input',render));$('pumpClearFilters').addEventListener('click',()=>{['pumpFrom','pumpTo','pumpSearch'].forEach(id=>$(id).value='');render()});
  const runningBalanceFor=r=>{let n=currentPump()?.opening||0;for(const x of state.entries.filter(x=>x.pumpId===current).slice().sort((a,b)=>(a.date+' '+(a.time||'00:00:00')).localeCompare(b.date+' '+(b.time||'00:00:00'))||a.created-b.created)){n+=(x.kind==='PAYMENT'||x.kind==='TDS'?-x.amount:x.amount);if(x.id===r.id)return n}return n};
  const csvCell=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
- $('pumpExportAllExcel').addEventListener('click',async()=>{
-  const btn=$('pumpExportAllExcel');
+ async function exportPumpExcel(single=false){
+  const btn=$(single?'pumpSingleExcel':'pumpExportAllExcel');
+  const pumps=single?(currentPump()?[currentPump()]:[]):state.pumps.slice();
+  if(!pumps.length)return alert('Select a pump first.');
+  const entries=state.entries.slice();
   if(!cloudReady)return alert('Pump data is still loading from Supabase. Please wait and retry.');
   if(!state.pumps.length)return alert('No pumps available for export.');
   const from=$('pumpFrom').value,to=$('pumpTo').value;
@@ -908,7 +911,7 @@ el('hpExport').addEventListener('click',()=>{if(!view.length)return message('No 
     document.head.appendChild(s);
    });
    const book=new ExcelJS.Workbook();book.creator='Ekta Transport';book.created=new Date();
-   const sheet=book.addWorksheet('All Pump Ledger',{views:[{state:'frozen',ySplit:4,showGridLines:false}],pageSetup:{paperSize:9,orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0}});
+   const sheet=book.addWorksheet(single?'Pump Ledger':'All Pump Ledger',{views:[{state:'frozen',ySplit:4,showGridLines:false}],pageSetup:{paperSize:9,orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0}});
    const widths=[21,37,21,19,12,13,16,18,18,23,31,43];
    widths.forEach((w,i)=>sheet.getColumn(i+1).width=w);
    const navy='17365D',blue='24476A',green='DDF1E5',lightBlue='E8F1FF',yellow='FFF1C9',paleGreen='E3F4E8',white='FFFFFF',ink='20334A',border='DCE5EF';
@@ -929,14 +932,14 @@ el('hpExport').addEventListener('click',()=>{if(!view.length)return message('No 
     return row;
    };
    const merged=(label,kind)=>{const r=addRow([label],kind);sheet.mergeCells(r.number,1,r.number,12);return r};
-   merged('EKTA TRANSPORT  |  ALL PUMP LEDGER','title');
+   merged(single?'EKTA TRANSPORT  |  PUMP LEDGER':'EKTA TRANSPORT  |  ALL PUMP LEDGER','title');
    const period=addRow(['REPORT PERIOD',from||'Beginning','TO',to||'Latest'],'opening');period.getCell(2).font={name:'Aptos',bold:true,color:{argb:'FF17365D'}};period.getCell(4).font={name:'Aptos',bold:true,color:{argb:'FF17365D'}};
    merged('Balance convention: Positive = Due  •  Negative = Advance','opening');
    addRow([],'blank');
    let grandDebit=0,grandCredit=0,grandOpening=0,grandClosing=0;
    const sorted=(a,b)=>(String(a.date||'')+' '+(a.time||'00:00:00')).localeCompare(String(b.date||'')+' '+(b.time||'00:00:00'))||(Number(a.created)||0)-(Number(b.created)||0)||String(a.id||'').localeCompare(String(b.id||''));
-   for(const p of state.pumps){
-    const all=state.entries.filter(e=>e.pumpId===p.id).slice().sort(sorted);
+   for(const p of pumps){
+    const all=entries.filter(e=>e.pumpId===p.id).slice().sort(sorted);
     const opening=Number(p.opening)||0;
     const delta=r=>(r.kind==='PAYMENT'||r.kind==='TDS'?-1:1)*(Number(r.amount)||0);
     const prior=all.filter(r=>from&&r.date<from);
@@ -959,7 +962,7 @@ el('hpExport').addEventListener('click',()=>{if(!view.length)return message('No 
     addRow([],'blank');
     grandOpening+=periodOpening;grandDebit+=debit;grandCredit+=credit;grandClosing+=balance;
    }
-   merged('ALL PUMPS  |  GRAND SUMMARY','pump');
+   merged(single?'PUMP SUMMARY':'ALL PUMPS  |  GRAND SUMMARY','pump');
    addRow(['Total Opening Balance',null,null,null,null,null,null,null,null,grandOpening],'summary');
    addRow(['Total Debit',null,null,null,null,null,null,grandDebit],'summary');
    addRow(['Total Credit',null,null,null,null,null,null,null,grandCredit],'summary');
@@ -967,10 +970,12 @@ el('hpExport').addEventListener('click',()=>{if(!view.length)return message('No 
    sheet.pageSetup.printTitlesRow='1:4';
    const bytes=await book.xlsx.writeBuffer();
    const url=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
-   const link=document.createElement('a');link.href=url;link.download='Ekta_All_Pumps_Ledger_'+(from||'Start')+'_to_'+(to||'Latest')+'.xlsx';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
-   say('All Pumps Excel exported: '+state.pumps.length+' pumps. No ledger data changed.');
-  }catch(err){alert('All Pumps Excel export failed: '+err.message)}finally{btn.disabled=false}
- });
+   const link=document.createElement('a');link.href=url;link.download=(single?'Ekta_Pump_'+pumps[0].name.replace(/[^A-Za-z0-9]+/g,'_')+'_':'Ekta_All_Pumps_Ledger_')+(from||'Start')+'_to_'+(to||'Latest')+'.xlsx';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+   say('Excel exported: '+pumps.length+' pump(s). No ledger data changed.');
+  }catch(err){alert('Pump Excel export failed: '+err.message)}finally{btn.disabled=false}
+ }
+ $('pumpExportAllExcel').addEventListener('click',()=>exportPumpExcel(false));
+ $('pumpSingleExcel').addEventListener('click',()=>exportPumpExcel(true));
  $('pumpExport').addEventListener('click',()=>{const heads=['Date & Time','Type','Slip','Truck Number','Litres','Rate','Discount per Litre','Amount','Remarks','Payment Source','Running Balance'];const lines=[heads,...shown.map(r=>[r.date+(r.time?' '+r.time:''),r.kind,r.slip,r.vehicle,r.litres,r.rate,r.discount,r.amount,r.remarks,r.source||'',runningBalanceFor(r)])].map(a=>a.map(csvCell).join(','));const url=URL.createObjectURL(new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='Ekta_Pump_'+(currentPump()?.name||'Ledger').replace(/[^A-Za-z0-9]+/g,'_')+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)});
  function parseCSV(t){const rows=[];let line=[],cell='',q=false;for(let i=0;i<t.length;i++){const c=t[i];if(q){if(c==='"'&&t[i+1]==='"'){cell+='"';i++}else if(c==='"')q=false;else cell+=c}else if(c==='"')q=true;else if(c===','){line.push(cell);cell=''}else if(c==='\r'||c==='\n'){if(c==='\r'&&t[i+1]==='\n')i++;line.push(cell);if(line.some(x=>String(x).trim()))rows.push(line);line=[];cell=''}else cell+=c}line.push(cell);if(line.some(x=>String(x).trim()))rows.push(line);return rows}
  async function excelLib(){if(window.XLSX)return;await new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';s.onload=res;s.onerror=()=>rej(Error('Excel library unavailable'));document.head.appendChild(s)})}
