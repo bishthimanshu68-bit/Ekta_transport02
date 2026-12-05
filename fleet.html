@@ -559,7 +559,7 @@
             <div class="fleet-alert-filters">
 <label>Vehicle Number<input id="fleetAlertTruck" placeholder="Search vehicle" oninput="window.EktaFleet.renderAlerts()"></label>
 <label>Document<select id="fleetAlertDoc" onchange="window.EktaFleet.renderAlerts()"><option value="">All documents</option></select></label>
-<label>Expiry Status<select id="fleetAlertStatus" onchange="window.EktaFleet.renderAlerts()"><option value="">All statuses</option><option value="expired">Expired</option><option value="critical">0–5 days</option><option value="soon">6–10 days</option><option value="warning">11–20 days</option><option value="upcoming">21–30 days</option></select></label>
+<label>Expiry Status<select id="fleetAlertStatus" onchange="window.EktaFleet.renderAlerts()"><option value="">All statuses</option><option value="red">Red Alert</option><option value="yellow">Yellow Alert</option></select></label>
 <button type="button" onclick="window.EktaFleet.clearAlertFilters()">Clear</button><strong id="fleetAlertCount" aria-live="polite"></strong></div>
 <div class="fleet-alert-scroll overflow-x-auto">
 
@@ -2875,7 +2875,7 @@ async function deleteTruck(id) {
 
             DOC_TYPES.forEach(function (doc) {
                 const data = truck.docs[doc.key] || { expiry: "", file: null, name: "" };
-                const status = getExpiryStatus(data.expiry);
+                const status = getExpiryStatus(data.expiry, doc.key);
                 const badge = documentHasNoExpiry(doc.key)
                     ? `<span class="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 font-bold text-[9px]"><i class="fa-solid fa-infinity mr-1"></i>No Expiry</span>`
                     : expiryBadge(status);
@@ -3213,7 +3213,7 @@ async function updateExpiry(
          */
         updateExpiryBadgeUI(
             inputElement,
-            value
+            value, docKey
         );
 
         renderAlerts();
@@ -3355,7 +3355,7 @@ async function updateExpiry(
          */
         updateExpiryBadgeUI(
             inputElement,
-            value
+            value, docKey
         );
 
 
@@ -3388,7 +3388,7 @@ async function updateExpiry(
 }
 function updateExpiryBadgeUI(
     inputElement,
-    value
+    value, docKey
 ) {
 
     /*
@@ -3436,7 +3436,7 @@ function updateExpiryBadgeUI(
      */
     const status =
         getExpiryStatus(
-            value || ""
+            value || "", docKey
         );
 
 
@@ -3537,19 +3537,9 @@ function updateExpiryBadgeUI(
     function shareCurrentDocument(){ if(currentDocument) shareDocument(currentDocument.truckId,currentDocument.docKey); }
     async function shareDocument(truckId,docKey){
         const truck=findTruckById(truckId); if(!truck)return;
-        const dialog=document.createElement("dialog"); dialog.className="fleet-share-dialog";
-        dialog.innerHTML='<h3>WhatsApp · Share document</h3><p>Preparing original file…</p><div><button type="button" data-close>Cancel</button><button type="button" data-send disabled>Share file</button></div>';
-        document.body.append(dialog); dialog.addEventListener("close",()=>dialog.remove(),{once:true}); dialog.querySelector("[data-close]").onclick=()=>dialog.close(); dialog.showModal();
-        try{
-            const record=await getLatestDocumentRecord(truck.id,docKey); const signed=await getDocumentSignedUrl(record);
-            const response=await fetch(signed.url); if(!response.ok)throw Error("Download failed");
-            const blob=await response.blob(); const name=record.file_name||"document"; const file=new File([blob],name,{type:blob.type||(/\.pdf$/i.test(name)?"application/pdf":"application/octet-stream")});
-            if(!dialog.isConnected)return;
-            const native=!!(navigator.share&&navigator.canShare&&navigator.canShare({files:[file]}));
-            const btn=dialog.querySelector("[data-send]"); dialog.querySelector("p").textContent=native?`${name} — choose WhatsApp in the share menu.`:`${name} — download the original file, then attach it in WhatsApp Web.`;
-            btn.textContent=native?"Share file":"Download & open WhatsApp";btn.disabled=false;
-            btn.onclick=async()=>{try{if(native){await navigator.share({files:[file]});}else{const url=URL.createObjectURL(file);const a=document.createElement("a");a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);window.open("https://web.whatsapp.com/","_blank","noopener");}dialog.close();}catch(e){if(e.name!=="AbortError")dialog.querySelector("p").textContent="Sharing failed. Please use Download and attach manually.";}};
-        }catch(e){if(dialog.isConnected)dialog.querySelector("p").textContent="Document could not be prepared. Please try again.";}
+        // Open synchronously from the click to avoid popup blockers.
+        window.open("https://web.whatsapp.com/","_blank","noopener");
+        await downloadDocument(truckId,docKey);
     }
     function replaceDocument() {
         if (!currentDocument) return;
@@ -4020,7 +4010,10 @@ async function downloadDocument(truckId, docKey) {
     }
 
 
-    function getExpiryStatus(expiry) {
+    function redAlertDays(docKey) {
+        return ["permit", "five_year_permit", "fitness"].includes(docKey) ? 30 : 15;
+    }
+    function getExpiryStatus(expiry, docKey) {
 
         const date =
             parseDate(expiry);
@@ -4063,7 +4056,7 @@ async function downloadDocument(truckId, docKey) {
         }
 
 
-        if (days <= 7) {
+        if (days <= redAlertDays(docKey)) {
 
             return {
                 type: "urgent",
@@ -4074,7 +4067,7 @@ async function downloadDocument(truckId, docKey) {
         }
 
 
-        if (days <= 30) {
+        if (days <= redAlertDays(docKey) + 15) {
 
             return {
                 type: "warning",
@@ -4114,7 +4107,7 @@ async function downloadDocument(truckId, docKey) {
         if (status.type === "urgent") {
 
             return `
-                <span class="inline-flex items-center px-1.5 py-0.5 rounded bg-orange-50 text-orange-700 font-bold text-[9px]">
+                <span class="inline-flex items-center px-1.5 py-0.5 rounded bg-red-50 text-red-700 font-bold text-[9px]">
                     <i class="fa-solid fa-triangle-exclamation mr-1"></i>
                     ${escapeHTML(status.label)}
                 </span>
@@ -4138,7 +4131,7 @@ async function downloadDocument(truckId, docKey) {
         if (status.type === "upcoming") {
 
             return `
-                <span class="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold text-[9px]">
+                <span class="inline-flex items-center px-1.5 py-0.5 rounded bg-slate-50 text-slate-600 font-bold text-[9px]">
                     <i class="fa-solid fa-circle-check mr-1"></i>
                     ${escapeHTML(status.label)}
                 </span>
@@ -4179,7 +4172,7 @@ async function downloadDocument(truckId, docKey) {
 
                 const parsed =
                     parseDate(
-                        documentData.expiry
+                        documentData.expiry, doc.key
                     );
 
 
@@ -4190,7 +4183,7 @@ async function downloadDocument(truckId, docKey) {
 
                 const status =
                     getExpiryStatus(
-                        documentData.expiry
+                        documentData.expiry, doc.key
                     );
 
 
@@ -4222,17 +4215,9 @@ async function downloadDocument(truckId, docKey) {
 
         });
 
-        // Show expired documents and documents expiring within 30 days.
-        const visibleAlerts = alerts.filter(item => item.status.days <= 30);
-
-        // Urgent first: expired, 0–5 critical, 6–10 pink, 11–20 yellow, 21–30 green.
-        // Within each group, fewer days remaining appear first.
-        visibleAlerts.sort(function (a, b) {
-            const daysA = a.status.days;
-            const daysB = b.status.days;
-            const rank = days => days <= 0 ? 0 : days <= 5 ? 1 : days <= 10 ? 2 : days <= 20 ? 3 : 4;
-            return rank(daysA) - rank(daysB) || daysA - daysB || a.truckNo.localeCompare(b.truckNo);
-        });
+        const visibleAlerts = alerts.filter(item => item.status.days <= redAlertDays(item.documentKey) + 15);
+        const rank = item => item.status.days < 0 ? 0 : item.status.days <= redAlertDays(item.documentKey) ? 1 : 2;
+        visibleAlerts.sort((a,b)=>rank(a)-rank(b)||a.status.days-b.status.days||a.truckNo.localeCompare(b.truckNo));
 
         return visibleAlerts;
 
@@ -4243,31 +4228,11 @@ async function downloadDocument(truckId, docKey) {
        ALERTS RENDER
        ========================================================= */
 
-    // Expiry Alerts only: 30-day warning window, four colour stages.
     function alertStatusBadge(status) {
-        const days = status?.days;
-        if (days == null) return "";
-        let classes, label;
-        if (days < 0) {
-            classes = "bg-red-100 text-red-800";
-            label = "Expired";
-        } else if (days === 0) {
-            classes = "bg-red-100 text-red-800";
-            label = "Expires Today · Critical";
-        } else if (days <= 5) {
-            classes = "bg-red-100 text-red-800";
-            label = `${days} Days Left · Critical`;
-        } else if (days <= 10) {
-            classes = "bg-pink-100 text-pink-800";
-            label = `${days} Days Left`;
-        } else if (days <= 20) {
-            classes = "bg-yellow-100 text-yellow-800";
-            label = `${days} Days Left`;
-        } else {
-            classes = "bg-emerald-100 text-emerald-800";
-            label = `${days} Days Left`;
-        }
-        return `<span class="inline-flex items-center px-2 py-1 rounded-md font-bold text-[10px] ${classes}">${escapeHTML(label)}</span>`;
+        if (status?.days == null) return "";
+        const red = status.type === "expired" || status.type === "urgent";
+        const classes = red ? "bg-red-100 text-red-800" : "bg-yellow-100 text-yellow-800";
+        return `<span class="inline-flex items-center px-2 py-1 rounded-md font-bold text-[10px] ${classes}">${escapeHTML(status.label)}</span>`;
     }
 
     function clearAlertFilters(){ ["fleetAlertTruck","fleetAlertDoc","fleetAlertStatus"].forEach(id=>{if(qs(id))qs(id).value="";}); renderAlerts(); }
@@ -4285,8 +4250,8 @@ async function downloadDocument(truckId, docKey) {
         if (docSelect && docSelect.options.length === 1) DOC_TYPES.filter(d=>!documentHasNoExpiry(d.key)).forEach(d=>docSelect.add(new Option(d.label,d.key)));
         const norm = v=>String(v||"").toUpperCase().replace(/[^A-Z0-9]/g, "");
         const truck = norm(qs("fleetAlertTruck")?.value), doc = docSelect?.value, status = qs("fleetAlertStatus")?.value;
-        const group = n=>n<0?"expired":n<=5?"critical":n<=10?"soon":n<=20?"warning":"upcoming";
-        const alerts = all.filter(x=>(!truck||norm(x.truckNo).includes(truck))&&(!doc||x.documentKey===doc)&&(!status||group(x.status.days)===status));
+        const group = x=>x.status.days<=redAlertDays(x.documentKey)?"red":"yellow";
+        const alerts = all.filter(x=>(!truck||norm(x.truckNo).includes(truck))&&(!doc||x.documentKey===doc)&&(!status||group(x)===status));
         if(qs("fleetAlertCount")) qs("fleetAlertCount").textContent = `${alerts.length} of ${all.length} alerts`;
 
 
@@ -6249,8 +6214,8 @@ async function downloadDocument(truckId, docKey) {
         if (docSelect && docSelect.options.length === 1) DOC_TYPES.filter(d=>!documentHasNoExpiry(d.key)).forEach(d=>docSelect.add(new Option(d.label,d.key)));
         const norm = v=>String(v||"").toUpperCase().replace(/[^A-Z0-9]/g, "");
         const truck = norm(qs("fleetAlertTruck")?.value), doc = docSelect?.value, status = qs("fleetAlertStatus")?.value;
-        const group = n=>n<0?"expired":n<=5?"critical":n<=10?"soon":n<=20?"warning":"upcoming";
-        const alerts = all.filter(x=>(!truck||norm(x.truckNo).includes(truck))&&(!doc||x.documentKey===doc)&&(!status||group(x.status.days)===status));
+        const group = x=>x.status.days<=redAlertDays(x.documentKey)?"red":"yellow";
+        const alerts = all.filter(x=>(!truck||norm(x.truckNo).includes(truck))&&(!doc||x.documentKey===doc)&&(!status||group(x)===status));
         if(qs("fleetAlertCount")) qs("fleetAlertCount").textContent = `${alerts.length} of ${all.length} alerts`;
 
 
