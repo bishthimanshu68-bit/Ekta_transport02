@@ -146,7 +146,17 @@ th,td{padding:10px;border-bottom:1px solid #edf1f6;text-align:left;white-space:n
 #podModule .cards{gap:8px;margin-bottom:7px}#podModule .card,#podModule #podUnloadingSummary>button{min-height:60px;height:60px;padding:7px 12px;text-align:left;cursor:pointer;border-radius:8px;display:flex;flex-direction:column;justify-content:center;gap:3px;font-family:inherit;box-sizing:border-box;background:#fff;border-top:1px solid #dce5ef;border-right:1px solid #dce5ef;border-bottom:1px solid #dce5ef}
 #podModule .card small,#podModule #podUnloadingSummary small{font-size:10px;font-weight:700;letter-spacing:.15px}#podModule .card strong,#podModule #podUnloadingSummary strong{font-size:21px;margin:0;line-height:1.15}#podModule .section-label{margin-bottom:5px}#podModule .finance-section{padding:7px 9px;margin-bottom:7px}#podModule #podUnloadingSummary{gap:8px;grid-template-columns:repeat(3,minmax(0,1fr))}#podModule #podUnloadingSummary>button{border-left:3px solid #47749e;color:#19344e}#podModule #podUnloadingSummary>button:first-child{border-left-color:#28816d}#podModule #podUnloadingSummary>button:last-child{border-left-color:#b48639}#podModule button.card[aria-pressed=true],#podModule #podUnloadingSummary button[aria-pressed=true]{background:#eaf2fa;outline:2px solid #47749e;outline-offset:-2px}#podModule .card:hover,#podModule #podUnloadingSummary>button:hover{background:#f0f5fa}#podModule .card:focus-visible,#podModule #podUnloadingSummary>button:focus-visible{outline:2px solid #315d89}#podModule .sendbar{margin:4px 0;padding:5px 0}#podModule .tablewrap{max-height:calc(100dvh - 320px);min-height:160px}
 @media(max-width:650px){#podModule #podUnloadingSummary{grid-template-columns:repeat(2,minmax(0,1fr))}#podModule #podUnloadingSummary strong{font-size:17px}#podModule .tablewrap{max-height:55vh}}
-</style></head>
+</style><style>
+#podPreviewModal{z-index:101500;padding:12px;background:#10233b99}
+.pod-preview-box{width:min(1200px,98vw);height:94vh;display:flex;flex-direction:column;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 20px 60px #0005}
+.pod-preview-head{display:flex;justify-content:space-between;align-items:center;gap:8px;background:#19344e;color:#fff;padding:10px 16px;flex-wrap:wrap}
+.pod-preview-body{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:#eef2f6;color:#19344e;overflow:auto}
+.pod-preview-body iframe{width:100%;height:100%;border:0;display:block}
+</style><style>
+#podModule .cards{grid-template-columns:repeat(5,minmax(0,1fr))}#podQuickModal .pod-quick-search{display:flex;gap:8px}#podQuickTruck{border:1px solid #cbd8e7;border-radius:7px;padding:8px;width:280px;max-width:75%}#podQuickResults{max-height:240px;overflow:auto}.pod-quick-row{display:flex;justify-content:space-between;align-items:center;gap:10px;background:white;border:1px solid #dce5ef;border-radius:7px;padding:9px;margin-top:6px;flex-wrap:wrap}.pod-quick-actions{display:flex;gap:6px;flex-wrap:wrap}.q-MISSING{background:#fee2e2!important;color:#b91c1c!important}.q-RECEIVED{background:#dcfce7!important;color:#166534!important}.q-DIRECT{background:#dbeafe!important;color:#1d4ed8!important}.pod-quick-actions button:disabled{opacity:.45;cursor:default}#podModule #podRows>tr>td.pod-physical-MISSING{background:#fee2e2!important}#podModule #podRows>tr>td.pod-physical-RECEIVED{background:#dcfce7!important}#podModule #podRows>tr>td.pod-physical-DIRECT{background:#dbeafe!important}#podModule #podRows>tr>td.pod-physical-VERIFIED{background:#ede9fe!important}#podModule #podRows>tr>td.pod-physical-MISSING .truck{color:#b91c1c}#podModule #podRows>tr>td.pod-physical-RECEIVED .truck{color:#166534}#podModule #podRows>tr>td.pod-physical-DIRECT .truck{color:#1d4ed8}@media(max-width:850px){#podModule .cards{grid-template-columns:repeat(3,minmax(0,1fr))}}
+</style><style>#podQuickResults{max-height:none;overflow:visible}.pod-quick-list{max-height:240px;overflow:auto}.pod-quick-counts{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px;margin:9px 0 5px}.pod-quick-count{border:1px solid #dce5ef;border-radius:8px;background:#fff;color:#19344e;text-align:left;padding:7px 10px;cursor:pointer}.pod-quick-count small{display:block;font-size:10px;font-weight:750}.pod-quick-count strong{display:block;font-size:22px;margin-top:3px}.pod-quick-count[aria-pressed=true]{outline:2px solid #47749e;outline-offset:-2px}.q-PENDING{background:#fff6df;color:#a66b00}@media(max-width:650px){.pod-quick-counts{grid-template-columns:repeat(2,minmax(0,1fr))}}</style><style>#podQuickModal{z-index:100650}#podQuickModal .box{width:min(1100px,calc(100vw - 24px))}#podQuickModal .mh{background:#19344e;color:white}#podQuickModal .pod-quick-list{max-height:55vh}#podQuickModal .pod-quick-search{align-items:center}#podQuickModal .mini{margin:6px 0}@media(max-width:650px){#podModule .cards{grid-template-columns:repeat(2,minmax(0,1fr))}}</style><style>
+#podQuickModal .mh .x,#podMissingModal .mh .x{color:#19344e;background:#fff;font-size:23px;line-height:1;display:grid;place-items:center}#podQuickModal .pod-quick-row{padding:7px 10px;border-left:4px solid #dce5ef;flex-wrap:nowrap}#podQuickModal .pod-quick-info{min-width:0;flex:1}#podQuickModal .pod-quick-info>b{font-size:15px;color:#19344e}#podQuickModal .pod-quick-route{font-size:14px;font-weight:750;color:#243d58}#podQuickModal .pod-quick-info small{color:#64748b}#podQuickModal .state-MISSING{background:#fff5f5;border-left-color:#dc2626}#podQuickModal .state-RECEIVED{background:#f0faf4;border-left-color:#16a34a}#podQuickModal .state-DIRECT{background:#f1f6ff;border-left-color:#2563eb}#podQuickModal .state-PENDING{border-left-color:#d9a441}#podQuickModal .pod-missing-note{color:#991b1b;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:4px}#podMissingModal{z-index:100680}#podMissingModal .box{width:min(480px,calc(100vw - 24px))}#podMissingModal .mh{background:#991b1b;color:white}#podMissingRemark{width:100%;padding:10px;border:1px solid #cbd8e7;border-radius:8px;font:inherit;resize:vertical}#podMissingSave{background:#b91c1c;color:white;border-color:#b91c1c}@media(max-width:650px){#podQuickModal .pod-quick-row{flex-wrap:wrap}}
+</style><style>#podModule .toolbar .pod-split-search{display:grid;grid-template-columns:1.2fr 1.2fr 1fr 1fr;gap:5px;min-width:200px;flex:1 1 260px}#podModule .toolbar .pod-split-search input[type="text"]{width:100%;min-width:0;padding:8px 6px;flex:none}@media(max-width:650px){#podModule .toolbar .pod-split-search{flex-basis:100%;grid-template-columns:repeat(2,minmax(0,1fr))}}</style></head>
 <body>
 <section id="podModule">
 <div class="wrap">
@@ -156,7 +166,7 @@ th,td{padding:10px;border-bottom:1px solid #edf1f6;text-align:left;white-space:n
 </div>
 
 <div class="toolbar">
-<input id="podSearch" type="text" placeholder="Search truck / trip / party / route..." oninput="window.EktaPOD.render()">
+<div class="pod-split-search"><input id="podSearch" type="text" placeholder="Vehicle / Trip" aria-label="Vehicle / Trip" oninput="window.EktaPOD.render()"><input id="podSearchParty" type="text" placeholder="Party / Code" aria-label="Party / Code" oninput="window.EktaPOD.render()"><input id="podSearchFrom" type="text" placeholder="From" aria-label="From" oninput="window.EktaPOD.render()"><input id="podSearchTo" type="text" placeholder="To" aria-label="To" oninput="window.EktaPOD.render()"></div>
 <label class="date-label">From <input id="podFromDate" type="date" onchange="window.EktaPOD.render()"></label>
 <label class="date-label">To <input id="podToDate" type="date" onchange="window.EktaPOD.render()"></label>
 <button class="btn" onclick="window.EktaPOD.showAllDates()">All Dates</button>
@@ -166,7 +176,7 @@ th,td{padding:10px;border-bottom:1px solid #edf1f6;text-align:left;white-space:n
 <option value="OWN">Own Fleet Trucks</option>
 </select>
 <select id="podStatus" onchange="window.EktaPOD.render()">
-<option value="">All POD Status</option><option value="PENDING">Pending</option><option value="RECEIVED">Received</option><option value="VERIFIED">Verified</option>
+<option value="">All POD Status</option><option value="PENDING">Pending</option><option value="RECEIVED">Received</option><option value="VERIFIED">Verified</option><option value="MISSING">Missing</option><option value="DIRECT">Direct</option>
 </select>
 <button class="btn" style="background:#19344e;color:white" onclick="EktaCourier.open()">Courier Dispatch</button><button class="btn ngt-trigger" onclick="window.EktaPOD.openNGTRate()">₹ Add NGT Rate</button>
 </div>
@@ -176,9 +186,11 @@ th,td{padding:10px;border-bottom:1px solid #edf1f6;text-align:left;white-space:n
 <button type="button" class="card c-pending" data-pod-status="PENDING" onclick="EktaPOD.selectStatus(this.dataset.podStatus)"><small>POD PENDING</small><strong id="podNPending">0</strong></button>
 <button type="button" class="card c-received" data-pod-status="RECEIVED" onclick="EktaPOD.selectStatus(this.dataset.podStatus)"><small>POD RECEIVED</small><strong id="podNReceived">0</strong></button>
 <button type="button" class="card c-verified" data-pod-status="VERIFIED" onclick="EktaPOD.selectStatus(this.dataset.podStatus)"><small>POD VERIFIED</small><strong id="podNVerified">0</strong></button>
+<button type="button" class="card" onclick="EktaPOD.openQuickReceiving()"><small>POD RECEIVING</small><strong style="font-size:16px;color:#19344e">Open →</strong></button>
 </div>
 
 <section class="finance-section"><h2 class="section-label">Unloading Accounts <span>Actual payments &amp; editable billing charges</span></h2><div id="podUnloadingSummary"></div></section>
+
 <div class="sendbar">
 <div><b id="podDateText">Selected Loading Date</b><div class="mini">Trips sent from Final Report remain linked by the same Trip ID.</div></div>
 <div class="mini" id="podCountText">0 record(s)</div>
@@ -225,6 +237,8 @@ th,td{padding:10px;border-bottom:1px solid #edf1f6;text-align:left;white-space:n
 </section>
 
 
+<div class="modal" id="podMissingModal" role="dialog" aria-modal="true" aria-label="Missing POD remark"><div class="box"><div class="mh"><b>Mark POD as Missing</b><button type="button" class="x" aria-label="Close" onclick="EktaPOD.closeModal('podMissingModal')">×</button></div><form class="mb" onsubmit="EktaPOD.submitMissingRemark(event)"><b id="podMissingInfo"></b><div class="field" style="margin-top:12px"><label for="podMissingRemark">Missing Remark *</label><textarea id="podMissingRemark" rows="4" required maxlength="1000" placeholder="Enter reason for missing POD"></textarea></div><div class="footer"><button type="button" class="btn" onclick="EktaPOD.closeModal('podMissingModal')">Cancel</button><button type="submit" class="btn" id="podMissingSave">Save Missing</button></div></form></div></div>
+<div class="modal" id="podQuickModal" role="dialog" aria-modal="true" aria-label="POD Receiving"><div class="box"><div class="mh"><b>POD Receiving</b><button type="button" class="x" aria-label="Close" onclick="EktaPOD.closeModal('podQuickModal')">×</button></div><div class="mb"><div class="pod-quick-search"><input id="podQuickTruck" placeholder="Vehicle number / last 4 digits" oninput="EktaPOD.quickSearch()"><button class="btn" onclick="EktaPOD.quickSearch()">Search</button></div><div id="podQuickResults"></div></div></div></div>
 <div class="modal" id="podUploadModal">
     <div class="box">
         <div class="mh">

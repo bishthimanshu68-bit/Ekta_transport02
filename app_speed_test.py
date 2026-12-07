@@ -51,7 +51,7 @@ def lightning_engine():
             from rapidocr_onnxruntime import RapidOCR
         except ImportError:
             raise HTTPException(503, 'Lightning OCR not installed. Run install_lightning.bat, then restart start_ai.bat.')
-        _fast_ocr = RapidOCR()
+        _fast_ocr = RapidOCR(intra_op_num_threads=THREADS, inter_op_num_threads=1) if THREADS else RapidOCR()
     return _fast_ocr
 
 def date_value(s):

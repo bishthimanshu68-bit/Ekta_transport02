@@ -56,6 +56,47 @@ function available(){return S&&typeof S.from==="function"}
 function truck(id){return trucks.find(x=>String(x.id)===String(id))||null}
 function party(id){return parties.find(x=>String(x.id)===String(id))||null}
 function podStatus(t){return clean(getNote(t.notes,"POD_STATUS")||"PENDING").toUpperCase()}
+function physicalStatus(t){return getNote(t.notes,"POD_PHYSICAL_STATUS")||podStatus(t)}
+let quickFilter="ALL",quickLastQuery="";
+function openQuickReceiving(){ $("podQuickModal").classList.add("show");quickSearch();$("podQuickTruck").focus(); }
+function quickSelect(status){quickFilter=status;quickSearch();}
+function quickRemark(t){try{return decodeURIComponent(getNote(t.notes,"POD_MISSING_REMARK"));}catch(e){return getNote(t.notes,"POD_MISSING_REMARK");}}
+let missingTripId=null;
+function openMissingRemark(id){const t=trips.find(x=>String(x.id)===String(id));if(!t||quickBusy)return;missingTripId=id;$("podMissingInfo").textContent=(tripTruck(t)?.truck_number||"")+" · "+(t.trip_number||"");$("podMissingRemark").value=quickRemark(t);$("podMissingModal").classList.add("show");$("podMissingRemark").focus();}
+async function submitMissingRemark(e){e.preventDefault();const remark=$("podMissingRemark").value.trim();if(!remark)return;await quickSave(missingTripId,"MISSING",$("podMissingSave"),remark);}
+function quickSearch(){
+ const q=clean($("podQuickTruck").value).toUpperCase().replace(/[^A-Z0-9]/g,"");
+ const host=$("podQuickResults"); if(q!==quickLastQuery){quickFilter="ALL";quickLastQuery=q;} if(!q){host.innerHTML="";return;}
+ if(q.length<4){host.textContent="Enter at least 4 vehicle characters.";return;}
+ const list=podRecords().filter(t=>clean(tripTruck(t)?.truck_number).toUpperCase().replace(/[^A-Z0-9]/g,"").includes(q)).sort((a,b)=>dateOnly(b.loading_date).localeCompare(dateOnly(a.loading_date)));
+ const bucket=t=>{const st=physicalStatus(t);return st==="VERIFIED"?"RECEIVED":["RECEIVED","MISSING","DIRECT"].includes(st)?st:"PENDING";};
+ const groups=[["ALL","TOTAL POD"],["RECEIVED","RECEIVED"],["MISSING","MISSING"],["DIRECT","DIRECT"],["PENDING","PENDING"]];
+ const summary=`<div class="pod-quick-counts">${groups.map(([st,label])=>`<button type="button" class="pod-quick-count q-${st}" aria-pressed="${quickFilter===st}" onclick="EktaPOD.quickSelect('${st}')"><small>${label}</small><strong>${st==="ALL"?list.length:list.filter(t=>bucket(t)===st).length}</strong></button>`).join("")}</div><div class="mini">${esc([...new Set(list.map(t=>tripTruck(t)?.truck_number||"Unknown"))].join(" · "))} · Trip-wise POD count</div>`;
+ const visible=list.filter(t=>quickFilter==="ALL"||bucket(t)===quickFilter);
+ host.innerHTML=summary+`<div class="pod-quick-list">`+(visible.map(t=>`<div class="pod-quick-row state-${esc(bucket(t))}"><div class="pod-quick-info"><b>${esc(tripTruck(t)?.truck_number)} · ${esc(t.trip_number)}</b><div class="pod-quick-route">${esc(t.loading_point||t.from_location)} → ${esc(t.destination||t.to_location)}</div><div>${esc(tripParty(t)?.name)}</div><small>Loading: ${fmt(t.loading_date)} · Unloading: ${fmt(t.unloading_date||t.end_date)} · ${esc(physicalStatus(t))}${getNote(t.notes,"POD_PHYSICAL_STATUS_AT")?" · "+esc(fmtDT(getNote(t.notes,"POD_PHYSICAL_STATUS_AT"))):""}</small>${bucket(t)==="MISSING"&&quickRemark(t)?`<div class="pod-missing-note">Remark: ${esc(quickRemark(t))}</div>`:""}</div><div class="pod-quick-actions">${["MISSING","RECEIVED","DIRECT"].map(st=>`<button type="button" class="btn q-${st}" ${physicalStatus(t)===st&&st!=="MISSING"?"disabled":""} onclick="EktaPOD.quickSave('${esc(t.id)}','${st}',this)">${st}</button>`).join("")}</div></div>`).join("")||"No matching POD trips.")+"</div>";
+}
+let quickBusy=false;
+async function quickSave(id,status,button,remark){
+ if(quickBusy||!["MISSING","RECEIVED","DIRECT"].includes(status))return;
+ const t=trips.find(x=>String(x.id)===String(id));if(!t)return;
+ if(status==="MISSING"&&remark===undefined){openMissingRemark(id);return;}
+ if(status==="MISSING"&&!clean(remark))return;
+ quickBusy=true;button.disabled=true;
+ try{
+ const latest=await S.from(tableFor(t)).select("notes").eq("id",id).single();if(latest.error)throw latest.error;
+ const old=latest.data.notes;let notes=old||"";
+ if(status!=="MISSING"&&getNote(notes,"POD_PHYSICAL_STATUS")===status)throw new Error("Already marked "+status);
+ notes=putNote(putNote(notes,"POD_PHYSICAL_STATUS",status),"POD_PHYSICAL_STATUS_AT",new Date().toISOString());
+ if(status==="MISSING")notes=putNote(notes,"POD_MISSING_REMARK",encodeURIComponent(remark));
+ if(status==="RECEIVED"){
+ if(getNote(notes,"POD_STATUS")!=="VERIFIED")notes=putNote(notes,"POD_STATUS","RECEIVED");
+ notes=putNote(putNote(notes,"POD_RECEIVED_DATE",today()),"POD_RECEIVED_AT",new Date().toISOString());
+ }
+ let q=S.from(tableFor(t)).update({notes}).eq("id",id);q=old==null?q.is("notes",null):q.eq("notes",old);
+ const r=await q.select("id");if(r.error)throw r.error;if(!r.data?.length)throw new Error("Save not confirmed; refresh and retry.");
+ t.notes=notes;render();quickSearch();if(status==="MISSING")closeModal("podMissingModal");
+ }catch(e){alert("POD status not saved: "+e.message);}finally{quickBusy=false;button.disabled=false;}
+}
 function podSent(t){return clean(getNote(t.notes,"POD_SENT")).toUpperCase()==="YES"}
 function podSentAt(t){return getNote(t.notes,"POD_SENT_AT")||""}
 function num(v){const n=Number(String(v??"").replace(/,/g,""));return Number.isFinite(n)?n:0}
@@ -145,7 +186,7 @@ async function saveNGTRate(){
  button.disabled=true;
  try{
   const r=await S.from(NGT_TABLE).upsert({id:1,rate},{onConflict:"id"});if(r.error)throw r.error;
-  ngtRate=rate;closeModal("podNGTModal");await applyNGTAutomatically();render();if(ngtErrors.length)alert("NGT Rate saved, but some trips could not be updated. Check browser console / trips RLS. First error: "+ngtErrors[0]);
+  ngtRate=rate;closeModal("podNGTModal");await applyNGTAutomatically();render();if($("podQuickTruck"))quickSearch();if(ngtErrors.length)alert("NGT Rate saved, but some trips could not be updated. Check browser console / trips RLS. First error: "+ngtErrors[0]);
  }catch(e){$("podNGTMessage").textContent="Rate was NOT saved: "+e.message;alert("NGT settings save failed: "+e.message)}
  finally{button.disabled=false}
 }
@@ -196,7 +237,7 @@ async function loadAll(){
     });
     trips.push(...market);
    }catch(e){console.warn("[POD] Market records unavailable; own-fleet POD remains usable",e)}
-  await loadUnloading();await loadNGTRate();await applyNGTAutomatically();render();
+  await loadUnloading();await loadNGTRate();await applyNGTAutomatically();render();if($("podQuickTruck"))quickSearch();
    if(ngtErrors.length){console.warn("[POD] NGT auto-apply issues:",ngtErrors);const bar=$("podNGTWarning");if(bar){bar.hidden=false;bar.textContent="NGT auto-save blocked for "+ngtErrors.length+" trip(s). First: "+ngtErrors[0]}}else{const bar=$("podNGTWarning");if(bar)bar.hidden=true;}
    if(ngtErrors.length)console.warn("[POD] NGT auto-apply problems",ngtErrors);
  }catch(err){
@@ -208,16 +249,20 @@ async function loadAll(){
 function podRecords(){return trips.filter(t=>podSent(t))}
 function filtered(ignoreFinance=false){
  const q=clean($("podSearch")?.value).toLowerCase(),from=$("podFromDate")?.value||"",to=$("podToDate")?.value||"",sf=$("podStatus")?.value||"";
+ const partyQuery=clean($("podSearchParty")?.value).toLowerCase(),fromQuery=clean($("podSearchFrom")?.value).toLowerCase(),toQuery=clean($("podSearchTo")?.value).toLowerCase();
  const vehicleType=$("podVehicleType")?.value||"";
  return podRecords().filter(t=>{
   const tr=tripTruck(t),p=tripParty(t),ld=dateOnly(t.loading_date);
-  const hay=[t.trip_number,tr?.truck_number,p?.name,p?.party_code,t.loading_point,t.from_location,t.destination,t.to_location,t._marketOwner].join(" ").toLowerCase();
-  if(q&&!hay.includes(q))return false;
+  const matches=(query,values)=>!query||values.join(" ").toLowerCase().includes(query);
+  if(!matches(q,[t.trip_number,tr?.truck_number]))return false;
+  if(!matches(partyQuery,[p?.name,p?.party_code,t._marketOwner]))return false;
+  if(!matches(fromQuery,[t.loading_point,t.from_location]))return false;
+  if(!matches(toQuery,[t.destination,t.to_location]))return false;
   if(from&&ld<from)return false;
   if(to&&ld>to)return false;
   if(vehicleType==="MARKET"&&!t._market)return false;
   if(vehicleType==="OWN"&&t._market)return false;
-  if(sf&&podStatus(t)!==sf)return false;
+  if(sf&&physicalStatus(t)!==sf)return false;
   if(!ignoreFinance&&financeFilter==="paid"&&(t._market||!tripPayments(t).length))return false;
   if(!ignoreFinance&&financeFilter==="charge"&&(t._market||unloadingCharge(t)===0))return false;
   return true;
@@ -229,7 +274,7 @@ function filtered(ignoreFinance=false){
 }
 
 function badge(status){
- const s=clean(status).toUpperCase(),cls=s==="VERIFIED"?"b-verified":s==="RECEIVED"?"b-received":"b-pending";
+ const s=clean(status).toUpperCase(),cls=s==="MISSING"?"q-MISSING":s==="DIRECT"?"q-DIRECT":s==="VERIFIED"?"b-verified":s==="RECEIVED"?"b-received":"b-pending";
  return `<span class="badge ${cls}">${esc(s||"PENDING")}</span>`;
 }
 
@@ -238,9 +283,11 @@ function render(){
  renderUnloadingSummary(filtered(true));
  document.querySelectorAll("[data-pod-status]").forEach(el=>el.setAttribute("aria-pressed",String(el.dataset.podStatus===($("podStatus").value||""))));
  $("podNTotal").textContent=all.length;
- $("podNPending").textContent=all.filter(t=>podStatus(t)==="PENDING").length;
- $("podNReceived").textContent=all.filter(t=>podStatus(t)==="RECEIVED").length;
- $("podNVerified").textContent=all.filter(t=>podStatus(t)==="VERIFIED").length;
+ $("podNPending").textContent=all.filter(t=>physicalStatus(t)==="PENDING").length;
+ $("podNReceived").textContent=all.filter(t=>physicalStatus(t)==="RECEIVED").length;
+
+
+ $("podNVerified").textContent=all.filter(t=>physicalStatus(t)==="VERIFIED").length;
  $("podDateText").textContent=from||to?`Loading Date: ${from?fmt(from):"Any"} — ${to?fmt(to):"Any"}`:"All PODs";
  $("podCountText").textContent=`${list.length} record(s)`;
 
@@ -274,7 +321,7 @@ function render(){
     <td>${editInput("podEditUnloadingCharge","number",unloadingCharge(t),'min="0" step="0.01"')}</td>
     <td>${editInput("podEditOther","number",num(t.other_charge??getNote(t.notes,"OTHER_CHARGE")),'min="0" step="0.01"')}</td>
     <td>${editInput("podEditNGT","number",ngtAmount(t),'min="0" step="0.01"')}</td>
-    <td>${badge(podStatus(t))}</td>
+    <td>${badge(physicalStatus(t))}</td>
     <td>${podActionsCell(t)}</td>
     <td>${editInput("podEditPODReceivedDate","date",dateOnly(podReceivedDate(t)))}</td>
     <td>${editInput("podEditLRNumber","text",displayLRNumber(t))}</td>
@@ -292,7 +339,7 @@ function render(){
 
   return `<tr ondblclick="window.EktaPOD.handleRowDoubleClick(event,'${esc(t.id)}')" title="Double-click row to edit">
    <td>${esc(t.trip_number||"—")}</td>
-   <td>${t._market?marketTruckCell(t):`<span class="truck" onclick="window.EktaPOD.openTrip('${esc(t.id)}')">${esc(tr?.truck_number||"—")}</span>`}</td>
+   <td class="pod-physical-${esc(physicalStatus(t))}">${t._market?marketTruckCell(t):`<span class="truck" onclick="window.EktaPOD.openTrip('${esc(t.id)}')">${esc(tr?.truck_number||"—")}</span>`}</td>
    <td>${esc(fmt(t.loading_date))}</td>
    <td>${esc(fmt(t.lr_date||t.start_date))}</td>
    <td>${esc(p?.name||"—")}</td>
@@ -309,7 +356,7 @@ function render(){
    <td class="pod-money">₹${unloadingCharge(t).toFixed(2)}</td>
    <td class="pod-money">₹${num(t.other_charge??getNote(t.notes,"OTHER_CHARGE")).toFixed(2)}</td>
    <td class="pod-money">₹${ngtAmount(t).toFixed(2)}</td>
-   <td>${badge(podStatus(t))}</td>
+   <td>${badge(physicalStatus(t))}</td>
    <td>${podActionsCell(t)}</td>
    <td>${esc(fmt(podReceivedDate(t)))}</td>
    <td>${esc(displayLRNumber(t)||"—")}</td>
@@ -498,6 +545,7 @@ async function showPODList(t){
  if(full)$("podUploadNote").textContent="All 100 POD slots are occupied. Existing files remain safe.";
 }
 function openPODUpload(id){
+ if(ocrBusy||podSaving)return;
  const t=trips.find(x=>String(x.id)===String(id));if(!t)return;
  const tr=tripTruck(t);
  $("podUploadTripId").value=t.id;
@@ -516,12 +564,31 @@ function renderPODQueue(){
  if(!el||!t)return;
  const existing=podPaths(t).length;
  el.innerHTML=`<b>New PODs ready to save (${podQueue.length})</b>`+(podQueue.length?podQueue.map((f,i)=>`<div class="pod-doc"><b>POD ${existing+i+1} — ${esc(f.name)}</b><button class="btn" type="button" onclick="window.EktaPOD.removeQueuedPOD(${i})">Remove</button></div>`).join(""):'<p class="mini">Use + Add POD to select photos or PDFs.</p>');
- const save=$("podSaveAll");if(save)save.disabled=!podQueue.length;
+ if(billingOCR(t))podQueue.forEach((f,i)=>{if(!f.ocr)return;const panel=document.createElement("div");panel.className="pod-doc-detail";panel.innerHTML=`<b>POD ${i+1} · Pages ${esc(f.pageRange)} ${f.uncertain?'· REVIEW REQUIRED':''}</b><div class="grid2">${[...docFields,['VEHICLE','Vehicle Number'],['FROM','From'],['TO','To']].map(([k,l])=>popupField(l,`ocr_${i}_${k}`,f.ocr[k]||'',k==='LR_DATE'?'date':'text')).join('')}</div><button type="button" class="btn" id="ocrPreview${i}">View PDF</button> <label><input type="checkbox" id="ocrConfirm${i}" ${f.verified?'checked':''}> Verified fields and page grouping</label>`;el.append(panel);panel.querySelectorAll('input:not([type=checkbox])').forEach(x=>x.oninput=()=>{f.ocr[x.id.replace(`ocr_${i}_`,'')]=x.value;f.verified=false;$("ocrConfirm"+i).checked=false});$("ocrConfirm"+i).onchange=e=>f.verified=e.target.checked;$("ocrPreview"+i).onclick=()=>{const u=URL.createObjectURL(f);const d=document.createElement('dialog');d.style.cssText='width:90vw;height:90vh;z-index:2147483647';d.innerHTML='<button type="button">Close preview</button><iframe style="width:100%;height:94%;border:0"></iframe>';document.body.append(d);d.querySelector('iframe').src=u+'#view=Fit';d.querySelector('button').onclick=()=>d.close();d.onclose=()=>{URL.revokeObjectURL(u);d.remove()};d.showModal()};});
+ const save=$("podSaveAll");if(save)save.disabled=!podQueue.length||ocrBusy||podSaving;
 }
-function queuePODFiles(){
+let ocrBusy=false, podSaving=false;
+function billingOCR(t){return !t._market && /billing/i.test(tripParty(t)?.party_type||"")}
+async function queuePODFiles(){
  const input=$("podUploadFile"),t=trips.find(x=>String(x.id)===String($("podUploadTripId")?.value));
  if(!t)return;
  const chosen=Array.from(input.files||[]);
+ if(ocrBusy||podSaving)return;
+ if(billingOCR(t)){
+  ocrBusy=true; input.disabled=true; $("podSaveAll").disabled=true;
+  try{for(const file of chosen){
+   $("podUploadNote").textContent="Reading all pages: "+file.name;
+   const form=new FormData();form.append("file",file);
+   const res=await fetch("http://127.0.0.1:8765/pod-read",{method:"POST",body:form});
+   if(!res.ok)throw Error(await res.text());
+   const result=await res.json();
+   if($("podUploadTripId").value!==String(t.id)||!$("podUploadModal").classList.contains("show"))throw Error("Upload form changed; select again.");
+   const lib=await loadPdfLib(); const pdf=/\.pdf$/i.test(file.name)||file.type==="application/pdf"?await lib.PDFDocument.load(await file.arrayBuffer()):null;
+   if(podPaths(t).length+podQueue.length+result.groups.length>100)throw Error("Maximum 100 PODs per trip.");
+   for(const g of result.groups){let f=file;if(pdf){const out=await lib.PDFDocument.create();const pages=await out.copyPages(pdf,Array.from({length:g.end-g.start+1},(_,i)=>g.start-1+i));pages.forEach(p=>out.addPage(p));f=new File([await out.save()],safeName(file.name.replace(/\.pdf$/i, ""))+"-POD-"+g.start+".pdf",{type:"application/pdf"});} f.ocr=g.fields;f.pageRange=g.start+"–"+g.end;f.uncertain=g.uncertain;podQueue.push(f);}
+  } $("podUploadNote").textContent="Verify LR boundaries and all fields before saving.";
+  }catch(e){$("podUploadNote").textContent="OCR failed: "+e.message;alert("OCR failed. Start local OCR service and retry. "+e.message)}finally{ocrBusy=false;input.disabled=false;input.value="";renderPODQueue()}return;
+ }
  const capacity=100-podPaths(t).length-podQueue.length;
  if(chosen.length>capacity){alert(`Only ${Math.max(0,capacity)} more POD(s) can be added to this trip.`);input.value="";return}
  for(const file of chosen){
@@ -530,7 +597,7 @@ function queuePODFiles(){
  }
  input.value="";renderPODQueue();
 }
-function removeQueuedPOD(i){podQueue.splice(i,1);renderPODQueue()}
+function removeQueuedPOD(i){if(ocrBusy||podSaving)return;podQueue.splice(i,1);renderPODQueue()}
 function chooseMorePOD(){const t=trips.find(x=>String(x.id)===String($("podUploadTripId")?.value));if(!t)return;
  if(podPaths(t).length+podQueue.length>=100){alert("Maximum 100 POD documents per trip.");return}
  $("podUploadFile").click();
@@ -538,10 +605,12 @@ function chooseMorePOD(){const t=trips.find(x=>String(x.id)===String($("podUploa
 async function savePODDocument(e){
  e.preventDefault();
  const tripId=clean($("podUploadTripId").value),t=trips.find(x=>String(x.id)===String(tripId));
+ if(ocrBusy||podSaving)return false;
  if(!t||!podQueue.length){alert("Please add a POD first.");return false}
  if(podPaths(t).length+podQueue.length>100){alert("Maximum 100 PODs per trip.");return false}
- const btn=$("podSaveAll");btn.disabled=true;
- const uploaded=[];
+ if(billingOCR(t)){const seen=new Set();for(const f of podQueue){if(!f.verified||!f.ocr?.LR_NUMBER||!f.ocr?.QTY||!f.ocr?.VEHICLE){alert("Verify each POD, LR, vehicle and quantity first.");return false}if(f.ocr.VEHICLE.replace(/[^a-z0-9]/gi,'').toUpperCase()!==String(tripTruck(t)?.truck_number||'').replace(/[^a-z0-9]/gi,'').toUpperCase()){alert("Vehicle mismatch");return false}for(const [k,v] of Object.entries(f.ocr)){if(/[\[\]\r\n]/.test(v)||v.length>1500||(['QTY','SHORT_QTY','PACKING_DAMAGE_QTY'].includes(k)&&v!==''&&!/^\d+$/.test(v))){alert("Invalid OCR field: "+k);return false}}const lr=f.ocr.LR_NUMBER.trim().toUpperCase();if(seen.has(lr)){alert("Duplicate LR in selection");return false}seen.add(lr)}}
+ const btn=$("podSaveAll");btn.disabled=true;podSaving=true;
+ const uploaded=[];let committed=false;
  try{
   // Fetch latest notes before saving so concurrent uploads cannot silently overwrite a slot.
   const latest=await S.from(tableFor(t)).select("notes").eq("id",tripId).single();
@@ -550,6 +619,7 @@ async function savePODDocument(e){
   const keys=Array.from({length:100},(_,i)=>i?`POD_DOC_PATH_${i+1}`:"POD_DOC_PATH");
   const slots=keys.filter(k=>!getNote(notes,k));
   if(slots.length<podQueue.length)throw new Error("POD slots changed. Refresh and try again.");
+  if(billingOCR(t)){const existing=new Set(documentGroups({notes}).map(d=>clean(d.values.LR_NUMBER).toUpperCase()).filter(Boolean));if(podQueue.some(f=>existing.has(clean(f.ocr.LR_NUMBER).toUpperCase())))throw Error("LR already uploaded to this trip.");}
   for(let i=0;i<podQueue.length;i++){
    const file=podQueue[i];$("podUploadNote").textContent=`Uploading ${i+1}/${podQueue.length}: ${file.name}`;
    const path=`${t._market?"market/":""}${tripId}/${Date.now()}-${i}-${Math.random().toString(36).slice(2,10)}-${safeName(file.name)}`;
@@ -557,6 +627,7 @@ async function savePODDocument(e){
    if(up.error)throw up.error;
    uploaded.push(up.data?.path||path);
    notes=putNote(notes,slots[i],uploaded[i]);
+   if(file.ocr){const slot=keys.indexOf(slots[i])+1;for(const [k,v] of Object.entries(file.ocr)){if(!v)continue;notes=putNote(notes,`POD_${k}_DOC_${slot}`,v);if(!getNote(notes,`POD_${k}`))notes=putNote(notes,`POD_${k}`,v);} }
   }
   notes=putNote(notes,"POD_STATUS","RECEIVED");
   notes=putNote(notes,"POD_RECEIVED_AT",new Date().toISOString());
@@ -566,17 +637,17 @@ async function savePODDocument(e){
   const r=await q.select("id");
   if(r.error)throw r.error;
   if(!r.data?.length)throw new Error("POD record changed during upload. Please retry.");
-  const count=podQueue.length;podQueue=[];
+  committed=true;const count=podQueue.length;podQueue=[];
   await loadAll();
   const fresh=trips.find(x=>String(x.id)===String(tripId));if(fresh)showPODList(fresh);
   $("podUploadNote").textContent=`${count} POD(s) saved successfully. Add more without closing this form.`;
   alert(`${count} POD(s) saved successfully.`);
  }catch(err){
   // Uploaded files are removed if the trip record could not be saved.
-  if(uploaded.length){const cleanup=await S.storage.from("pod-documents").remove(uploaded);if(cleanup.error)console.warn("POD cleanup required:",uploaded,cleanup.error)}
+  if(!committed&&uploaded.length){const cleanup=await S.storage.from("pod-documents").remove(uploaded);if(cleanup.error)console.warn("POD cleanup required:",uploaded,cleanup.error)}
   console.error("[EKTA POD] Upload failed:",err);$("podUploadNote").textContent="Upload failed: "+err.message;
   alert("POD upload failed: "+err.message);
- }finally{btn.disabled=false;renderPODQueue()}
+ }finally{podSaving=false;btn.disabled=false;renderPODQueue()}
  return false;
 }
 function loadPdfLib(){
@@ -588,13 +659,28 @@ function loadPdfLib(){
  }).catch(e=>{window.__ektaPodPdfLib=null;throw e});
  return window.__ektaPodPdfLib;
 }
-async function combinedPODs(id,preview=false){
+let podPreviewSession=0,podPreviewUrl=null;
+function closePODPreview(){
+ podPreviewSession++;const modal=$("podPreviewModal");if(modal)modal.remove();
+ if(podPreviewUrl){URL.revokeObjectURL(podPreviewUrl);podPreviewUrl=null;}
+}
+function openPODPreview(title){
+ closePODPreview();const modal=document.createElement('div');modal.id='podPreviewModal';modal.className='modal show';
+ modal.innerHTML=`<div class="pod-preview-box" role="dialog" aria-modal="true" aria-label="POD preview"><div class="pod-preview-head"><b>${esc(title)}</b><div><button class="btn" id="podPreviewDownload" disabled>Download PDF</button> <button class="btn" id="podPreviewClose">✕ Close</button></div></div><div id="podPreviewBody" class="pod-preview-body">Preparing combined PDF…</div></div>`;
+ document.body.appendChild(modal);$("podPreviewClose").onclick=closePODPreview;modal.onclick=e=>{if(e.target===modal)closePODPreview()};$("podPreviewClose").focus();return podPreviewSession;
+}
+function downloadPDFBlob(blob,name){const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
+async function combinedPODs(id,preview=false,slot=null,singleIndex=null){
  const t=trips.find(x=>String(x.id)===String(id));if(!t)return;
- const paths=podPaths(t);if(!paths.length){alert("No PODs saved for this trip.");return}
+ const group=slot===null?null:documentGroups(t).find(d=>d.slot===slot);
+ const paths=singleIndex!==null?[podPaths(t)[singleIndex]].filter(Boolean):slot===null?podPaths(t):group?.paths||[];
+ if(!paths.length){alert('No POD documents found.');return;}
+ const name=`POD-${safeName(t.trip_number||'trip')}-${slot===null?'ALL':safeName(group.values.LR_NUMBER||String(slot))}.pdf`;
+ const session=preview?openPODPreview(`POD Preview · ${tripTruck(t)?.truck_number||''} · ${group?.values.LR_NUMBER||t.trip_number||''}`):null;
  try{
   const lib=await loadPdfLib(),out=await lib.PDFDocument.create();
   for(let i=0;i<paths.length;i++){
-   const path=paths[i],url=await signedPODUrl(t,i),res=await fetch(url);
+   const path=paths[i],url=await signedPODUrl(t,podPaths(t).indexOf(path)),res=await fetch(url);
    if(!res.ok)throw new Error(`Cannot read POD ${i+1} (${res.status})`);
    const bytes=await res.arrayBuffer();
    if(/\.pdf(?:$|\?)/i.test(path)||res.headers.get("content-type")?.includes("application/pdf")){
@@ -608,15 +694,17 @@ async function combinedPODs(id,preview=false){
     const img=await out.embedJpg(await jpg.arrayBuffer());const page=out.addPage([img.width,img.height]);page.drawImage(img,{x:0,y:0,width:img.width,height:img.height});
    }
   }
-  const pdfBytes=await out.save(),blob=new Blob([pdfBytes],{type:"application/pdf"}),url=URL.createObjectURL(blob);
-  if(preview){const win=window.open(url,'_blank');if(!win)throw Error('Allow pop-ups to preview the combined PDF.');setTimeout(()=>URL.revokeObjectURL(url),300000)}
-  else{const a=document.createElement("a");a.href=url;a.download=`POD-ALL-${safeName(t.trip_number||"trip")}.pdf`;
-  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
- }catch(err){console.error("[EKTA POD] Download all failed",err);alert("Download All failed: "+err.message)}
+  const blob=new Blob([await out.save()],{type:'application/pdf'});
+  if(!preview){downloadPDFBlob(blob,name);return;}
+  if(session!==podPreviewSession)return;
+  podPreviewUrl=URL.createObjectURL(blob);const frame=document.createElement('iframe');frame.title='Combined POD PDF';frame.src=podPreviewUrl+'#page=1&view=Fit';
+  $("podPreviewBody").replaceChildren(frame);$("podPreviewDownload").disabled=false;$("podPreviewDownload").onclick=()=>downloadPDFBlob(blob,name);
+ }catch(err){console.error('[EKTA POD] PDF failed',err);if(preview){if(session===podPreviewSession)$("podPreviewBody").textContent='Unable to open POD: '+err.message;}else alert('Download failed: '+err.message);}
 }
-
 function downloadAllPODs(id){return combinedPODs(id,false)}
 function viewAllPODs(id){return combinedPODs(id,true)}
+function viewDocumentGroup(id,slot){return combinedPODs(id,true,slot)}
+function downloadDocumentGroup(id,slot){return combinedPODs(id,false,slot)}
 async function signedPODUrl(t,index=0){
  const path=podPaths(t)[index];
  if(!path)throw new Error("No POD document uploaded.");
@@ -627,17 +715,7 @@ async function signedPODUrl(t,index=0){
  return r.data.signedUrl;
 }
 
-async function viewPOD(id,index=0){
- const t=trips.find(x=>String(x.id)===String(id));if(!t)return;
- try{
-  const url=await signedPODUrl(t,index);
-  window.open(url,"_blank","noopener,noreferrer");
- }catch(err){
-  console.error("[EKTA POD] View failed:",err);
-  alert("View POD failed: "+(err.message||"Storage error"));
- }
-}
-
+function viewPOD(id,index=0){return combinedPODs(id,true,null,index)}
 async function downloadPOD(id,index=0){
  const t=trips.find(x=>String(x.id)===String(id));if(!t)return;
  try{
@@ -716,7 +794,7 @@ function documentGroups(t){
  }return groups;
 }
 function docCategory(v){const norm=x=>clean(x).normalize('NFKD').replace(/[\u0300-\u036f]/g,'');const a=norm(v.CONSIGNOR),b=norm(v.CONSIGNEE);if(!a||!b)return 'REVIEW REQUIRED';const x=/\bhaier\b/i.test(a),y=/\bhaier\b/i.test(b);return x&&y?'HAIER TO HAIER':x?'HAIER TO OTHER':y?'OTHER TO HAIER':'REVIEW REQUIRED';}
-function docPanel(t){const ds=documentGroups(t);if(!ds.length)return '<div class="full mini">No uploaded POD documents.</div>';const haier=!t._market&&/\bhaier\b/i.test(tripParty(t)?.name||'');const totals=['QTY','WEIGHT','PACKING_DAMAGE_QTY','SHORT_QTY'].map(k=>{const known=ds.filter(d=>d.values[k]!==''&&Number.isFinite(Number(d.values[k])));return `${docFields.find(f=>f[0]===k)[1]}: ${known.length?known.reduce((a,d)=>a+Number(d.values[k]),0):'—'}${known.length<ds.length?' (incomplete)':''}`});const cats=new Set(ds.map(d=>docCategory(d.values)));return `<div class="full pod-doc-panel"><div class="pod-doc-summary"><b>${ds.length} POD(s)</b> · ${totals.map(esc).join(' · ')}${haier?`<br><b>Trip category: ${cats.size===1?esc([...cats][0]):'REVIEW REQUIRED — mixed categories'}</b>`:''}</div>${ds.map((d,i)=>`<details class="pod-doc-detail" ${i===0?'open':''}><summary>POD ${i+1} · ${d.paths.length} page(s) · ${esc(d.values.LR_NUMBER||'LR not entered')}${haier?' · '+esc(docCategory(d.values)):''}</summary><div class="grid2 pod-popup-grid">${docFields.map(([k,label])=>popupField(label,`podDoc_${d.slot}_${k}`,d.values[k],k==='LR_DATE'?'date':['QTY','WEIGHT','PACKING_DAMAGE_QTY','SHORT_QTY'].includes(k)?'number':'text',k==='WEIGHT'?'min="0" step="any"':['QTY','PACKING_DAMAGE_QTY','SHORT_QTY'].includes(k)?'min="0" step="1"':'')).join('')}</div><div class="footer">${d.paths.map((path,j)=>`<button class="btn" onclick="window.EktaPOD.viewPOD('${esc(t.id)}',${podPaths(t).indexOf(path)})">View page ${j+1}</button><button class="btn" onclick="window.EktaPOD.downloadPOD('${esc(t.id)}',${podPaths(t).indexOf(path)})">Download ${j+1}</button>`).join('')}<button class="btn green" onclick="window.EktaPOD.saveDocumentFields('${esc(t.id)}',${d.slot},this)">Save POD ${i+1}</button></div></details>`).join('')}</div>`;}
+function docPanel(t){const ds=documentGroups(t);if(!ds.length)return '<div class="full mini">No uploaded POD documents.</div>';const haier=!t._market&&/\bhaier\b/i.test(tripParty(t)?.name||'');const totals=['QTY','WEIGHT','PACKING_DAMAGE_QTY','SHORT_QTY'].map(k=>{const known=ds.filter(d=>d.values[k]!==''&&Number.isFinite(Number(d.values[k])));return `${docFields.find(f=>f[0]===k)[1]}: ${known.length?known.reduce((a,d)=>a+Number(d.values[k]),0):'—'}${known.length<ds.length?' (incomplete)':''}`});const cats=new Set(ds.map(d=>docCategory(d.values)));return `<div class="full pod-doc-panel"><div class="pod-doc-summary"><b>${ds.length} POD(s)</b> · ${totals.map(esc).join(' · ')}${haier?`<br><b>Trip category: ${cats.size===1?esc([...cats][0]):'REVIEW REQUIRED — mixed categories'}</b>`:''}</div>${ds.map((d,i)=>`<details class="pod-doc-detail" ${i===0?'open':''}><summary>POD ${i+1} · ${d.paths.length} page(s) · ${esc(d.values.LR_NUMBER||'LR not entered')}${haier?' · '+esc(docCategory(d.values)):''}</summary><div class="grid2 pod-popup-grid">${docFields.map(([k,label])=>popupField(label,`podDoc_${d.slot}_${k}`,d.values[k],k==='LR_DATE'?'date':['QTY','WEIGHT','PACKING_DAMAGE_QTY','SHORT_QTY'].includes(k)?'number':'text',k==='WEIGHT'?'min="0" step="any"':['QTY','PACKING_DAMAGE_QTY','SHORT_QTY'].includes(k)?'min="0" step="1"':'')).join('')}</div><div class="footer"><button class="btn" onclick="window.EktaPOD.viewDocumentGroup('${esc(t.id)}',${d.slot})">View POD</button><button class="btn" onclick="window.EktaPOD.downloadDocumentGroup('${esc(t.id)}',${d.slot})">Download PDF</button><button class="btn green" onclick="window.EktaPOD.saveDocumentFields('${esc(t.id)}',${d.slot},this)">Save POD ${i+1}</button></div></details>`).join('')}</div>`;}
 async function saveDocumentFields(id,slot,button){const t=trips.find(x=>String(x.id)===String(id));if(!t)return;button.disabled=true;try{const d=documentGroups(t).find(x=>x.slot===slot);if(!d)throw Error('Document missing');const values={};for(const [k] of docFields){const v=clean($(`podDoc_${slot}_${k}`).value);if(/[\[\]\r\n]/.test(v))throw Error('Remove brackets and line breaks');if(['QTY','WEIGHT','PACKING_DAMAGE_QTY','SHORT_QTY'].includes(k)&&v!==''&&(!Number.isFinite(Number(v))||Number(v)<0||(k!=='WEIGHT'&&!Number.isInteger(Number(v)))))throw Error('Invalid quantity or weight');values[k]=v;}let notes=t.notes||'';for(const [k] of docFields)notes=putNote(notes,`POD_${k}_DOC_${slot}`,values[k]);const ds=documentGroups({...t,notes});const haier=!t._market&&/\bhaier\b/i.test(tripParty(t)?.name||'');if(haier){const cats=new Set(ds.map(x=>docCategory(x.values)));notes=putNote(notes,'POD_TRIP_CATEGORY',cats.size===1?[...cats][0]:'REVIEW REQUIRED');}let q=S.from(tableFor(t)).update({notes}).eq('id',id);q=t.notes==null?q.is('notes',null):q.eq('notes',t.notes);const r=await q.select('id');if(r.error)throw r.error;if(!r.data?.length)throw Error('Trip changed elsewhere. Refresh and retry.');t.notes=notes;render();openTrip(id);alert('POD details saved.');}catch(e){alert('POD save failed: '+e.message);}finally{button.disabled=false;}}
 
 function openTrip(id){
@@ -776,7 +854,7 @@ async function savePopupTrip(id){
  const btn=$("podPopupSave");if(btn)btn.disabled=true;
  try{await saveInlineEdit(id)}finally{if(btn&&document.contains(btn))btn.disabled=false}
 }
-function closeModal(id){$(id)?.classList.remove("show")}
+function closeModal(id){if(id==="podUploadModal"&&(ocrBusy||podSaving))return;$(id)?.classList.remove("show")}
 function shiftDate(n){}
 function setToday(){}
 async function refresh(){await loadAll()}
@@ -789,6 +867,8 @@ function showAllDates(){
 }
 
 async function closePOD(){
+ closePODPreview();
+ closeModal("podMissingModal");closeModal("podQuickModal");
  closeModal("podTripModal");document.body.style.overflow="";
  try{
   if(typeof window.loadDefaultDashboardHome==="function"){await window.loadDefaultDashboardHome();return}
@@ -802,6 +882,9 @@ async function closePOD(){
 
 
 document.addEventListener("keydown",function(e){
+ if(e.key==="Escape"&&$("podPreviewModal")){e.preventDefault();closePODPreview();return;}
+ if(e.key==="Escape"&&$("podMissingModal")?.classList.contains("show")){e.preventDefault();if(!quickBusy)closeModal("podMissingModal");return;}
+ if(e.key==="Escape"&&$("podQuickModal")?.classList.contains("show")){e.preventDefault();closeModal("podQuickModal");return;}
  if(!["ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].includes(e.key)||e.altKey||e.ctrlKey||e.metaKey)return;
  if(!$("podModule")||$("podModule").style.display==="none")return;
  if(document.querySelector(".modal.show"))return;
@@ -834,7 +917,7 @@ document.addEventListener("mousedown",function(e){
  }
 });
 
-window.EktaPOD={selectStatus,selectFinance,showPendingMapping,saveDocumentFields,init:()=>{},render,refresh,openNGTRate,saveNGTRate,shiftDate,setToday,showAllDates,openPODUpload,savePODDocument,queuePODFiles,removeQueuedPOD,chooseMorePOD,downloadAllPODs,viewAllPODs,viewPOD,downloadPOD,saveDirectField,markEditDirty,handleRowDoubleClick,openTrip,savePODMaterial,savePopupTrip,openInlineEdit,cancelInlineEdit,saveInlineEdit,refreshEditDerived,closeModal,closePOD,scrollPage};
+window.EktaPOD={submitMissingRemark,openQuickReceiving,quickSelect,quickSearch,quickSave,viewDocumentGroup,downloadDocumentGroup,selectStatus,selectFinance,showPendingMapping,saveDocumentFields,init:()=>{},render,refresh,openNGTRate,saveNGTRate,shiftDate,setToday,showAllDates,openPODUpload,savePODDocument,queuePODFiles,removeQueuedPOD,chooseMorePOD,downloadAllPODs,viewAllPODs,viewPOD,downloadPOD,saveDirectField,markEditDirty,handleRowDoubleClick,openTrip,savePODMaterial,savePopupTrip,openInlineEdit,cancelInlineEdit,saveInlineEdit,refreshEditDerived,closeModal,closePOD,scrollPage};
 
 async function init(){
  if(!$("podModule"))return;
