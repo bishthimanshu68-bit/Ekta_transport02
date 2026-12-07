@@ -41,7 +41,7 @@ function mobilePODValue(t,key){
  }
  return getNote(notes,key);
 }
-function displayLRNumber(t){return clean(t.lr_number)||mobilePODValue(t,"POD_LR_NUMBER")}
+function displayLRNumber(t){return (!billingOCR(t)&&podPaths(t).length?getNote(t.notes,"POD_LR_NUMBER"):"")||clean(t.lr_number)||mobilePODValue(t,"POD_LR_NUMBER")}
 function podDocumentDetail(t,index){
  const slot=index+1;
  const fields=[["LR","POD_LR_NUMBER"],["Qty","POD_QTY"],["Consignee","POD_CONSIGNEE"],["Invoice","POD_INVOICE_NO"]];
@@ -305,8 +305,8 @@ function render(){
       onchange="window.EktaPOD.markEditDirty()">
     <td>${editInput("podEditTripNo","text",t.trip_number||"")}</td>
     <td>${truckSelect(t)}</td>
+    <td>${esc(fmt(t.program_date))}</td>
     <td>${editInput("podEditLoadingDate","date",dateOnly(t.loading_date))}</td>
-    <td>${editInput("podEditLRDate","date",dateOnly(t.lr_date||t.start_date))}</td>
     <td>${partySelect(t)}</td>
     <td id="podEditPartyType">${esc(p?.party_type||"—")}</td>
     <td id="podEditPartyZone">${esc(p?.zone||"—")}</td>
@@ -340,8 +340,8 @@ function render(){
   return `<tr ondblclick="window.EktaPOD.handleRowDoubleClick(event,'${esc(t.id)}')" title="Double-click row to edit">
    <td>${esc(t.trip_number||"—")}</td>
    <td class="pod-physical-${esc(physicalStatus(t))}">${t._market?marketTruckCell(t):`<span class="truck" onclick="window.EktaPOD.openTrip('${esc(t.id)}')">${esc(tr?.truck_number||"—")}</span>`}</td>
+   <td>${esc(fmt(t.program_date))}</td>
    <td>${esc(fmt(t.loading_date))}</td>
-   <td>${esc(fmt(t.lr_date||t.start_date))}</td>
    <td>${esc(p?.name||"—")}</td>
    <td>${esc(p?.party_type||"—")}</td>
    <td>${esc(p?.zone||"—")}</td>
@@ -457,7 +457,7 @@ async function saveInlineEdit(tripId){
  const t=trips.find(x=>String(x.id)===String(tripId));if(!t)return;
 
  const loadingDate=$("podEditLoadingDate").value||null;
- const lrDate=$("podEditLRDate").value||null;
+
  const reporting=$("podEditReportingDate").value||null;
  const unloading=$("podEditUnloadingDate").value||null;
  const podReceived=$("podEditPODReceivedDate").value||"";
@@ -483,8 +483,6 @@ async function saveInlineEdit(tripId){
   truck_id:$("podEditTruck").value||t.truck_id,
   party_id:$("podEditParty").value||t.party_id,
   loading_date:loadingDate,
-  lr_date:lrDate,
-  start_date:lrDate,
   lr_number:clean($("podEditLRNumber").value)||null,
   from_location:clean($("podEditFrom").value),
   loading_point:clean($("podEditFrom").value),
@@ -552,23 +550,55 @@ function openPODUpload(id){
  $("podUploadTripNo").value=t.trip_number||"";
  $("podUploadTruckNo").value=tr?.truck_number||"";
  $("podUploadFile").value="";
- podQueue=[];
+ podQueue=[];podSelected=0;
  $("podUploadNote").textContent="New PODs are added without replacing existing PODs.";
  $("podUploadTitle").textContent=`UPLOAD POD — ${t.trip_number||""}`;
   showPODList(t);renderPODQueue();
  $("podUploadModal").classList.add("show");
 }
 
+let podSelected=0,podPreviewURL=null;
+function releasePodPreview(){if(podPreviewURL){URL.revokeObjectURL(podPreviewURL);podPreviewURL=null}}
 function renderPODQueue(){
- const el=$("podQueuedDocs"),t=trips.find(x=>String(x.id)===String($("podUploadTripId")?.value));
- if(!el||!t)return;
- const existing=podPaths(t).length;
- el.innerHTML=`<b>New PODs ready to save (${podQueue.length})</b>`+(podQueue.length?podQueue.map((f,i)=>`<div class="pod-doc"><b>POD ${existing+i+1} — ${esc(f.name)}</b><button class="btn" type="button" onclick="window.EktaPOD.removeQueuedPOD(${i})">Remove</button></div>`).join(""):'<p class="mini">Use + Add POD to select photos or PDFs.</p>');
- if(billingOCR(t))podQueue.forEach((f,i)=>{if(!f.ocr)return;const panel=document.createElement("div");panel.className="pod-doc-detail";panel.innerHTML=`<b>POD ${i+1} · Pages ${esc(f.pageRange)} ${f.uncertain?'· REVIEW REQUIRED':''}</b><div class="grid2">${[...docFields,['VEHICLE','Vehicle Number'],['FROM','From'],['TO','To']].map(([k,l])=>popupField(l,`ocr_${i}_${k}`,f.ocr[k]||'',k==='LR_DATE'?'date':'text')).join('')}</div><button type="button" class="btn" id="ocrPreview${i}">View PDF</button> <label><input type="checkbox" id="ocrConfirm${i}" ${f.verified?'checked':''}> Verified fields and page grouping</label>`;el.append(panel);panel.querySelectorAll('input:not([type=checkbox])').forEach(x=>x.oninput=()=>{f.ocr[x.id.replace(`ocr_${i}_`,'')]=x.value;f.verified=false;$("ocrConfirm"+i).checked=false});$("ocrConfirm"+i).onchange=e=>f.verified=e.target.checked;$("ocrPreview"+i).onclick=()=>{const u=URL.createObjectURL(f);const d=document.createElement('dialog');d.style.cssText='width:90vw;height:90vh;z-index:2147483647';d.innerHTML='<button type="button">Close preview</button><iframe style="width:100%;height:94%;border:0"></iframe>';document.body.append(d);d.querySelector('iframe').src=u+'#view=Fit';d.querySelector('button').onclick=()=>d.close();d.onclose=()=>{URL.revokeObjectURL(u);d.remove()};d.showModal()};});
- const save=$("podSaveAll");if(save)save.disabled=!podQueue.length||ocrBusy||podSaving;
+ const el=$("podQueuedDocs"),t=trips.find(x=>String(x.id)===String($("podUploadTripId")?.value));if(!el||!t)return;
+ $("podUploadModal").classList.toggle("has-pod-review",podQueue.length>0);releasePodPreview();podSelected=Math.max(0,Math.min(podSelected,podQueue.length-1));
+ el.innerHTML=`<div class="pod-review-tabs"><b>New PODs (${podQueue.length})</b>${podQueue.map((f,i)=>`<button type="button" class="btn ${i===podSelected?'green':''}" data-pod-index="${i}">POD ${i+1} · ${esc(f.ocr?.LR_NUMBER||f.name)} ${f.verified?'✓':''}</button>`).join('')}</div>`;
+ el.querySelectorAll('[data-pod-index]').forEach(x=>x.onclick=()=>{podSelected=Number(x.dataset.podIndex);renderPODQueue()});
+ const f=podQueue[podSelected];if(f){const panel=document.createElement('div');panel.className='pod-review-layout';
+ const groups=[['LR & vehicle',['LR_NUMBER','LR_DATE','VEHICLE','VEHICLE_TYPE']],['Party & route',['CONSIGNOR','CONSIGNEE','FROM','TO']],['Material & invoice',['QTY','WEIGHT','INVOICE_NO','PACKING_DAMAGE_QTY','SHORT_QTY']]];const fields=Object.fromEntries([...docFields,['VEHICLE','Vehicle Number'],['FROM','From'],['TO','To']]);
+ panel.innerHTML=`<section class="pod-review-preview"><div class="pod-review-head"><b>POD PREVIEW · PAGES ${esc(f.pageRange||'All')}</b><button type="button" class="btn" id="podReviewRemove">Remove</button></div><div id="podReviewMedia"></div></section><section class="pod-review-fields"><div class="pod-review-head"><b>POD DETAILS</b></div><div id="podReviewWarning"></div>${f.ocr?groups.map(([label,keys])=>`<div class="pod-review-section"><b>${label}</b><div class="grid2">${keys.map(k=>popupField(fields[k],`ocr_${podSelected}_${k}`,f.ocr[k]||'',k==='LR_DATE'?'date':'text')).join('')}</div></div>`).join('')+`<label class="pod-review-confirm"><input type="checkbox" id="podReviewConfirm" ${f.verified?'checked':''}> CONFIRM POD DETAILS & PAGES</label>`:'<p>Document ready for normal upload.</p>'}</section>`;el.append(panel);
+ podPreviewURL=URL.createObjectURL(f);const media=document.createElement(f.type.startsWith('image/')?'img':'iframe');media.src=podPreviewURL+(media.tagName==='IFRAME'?'#view=Fit':'');media.title='Original POD';$('podReviewMedia').append(media);$('podReviewRemove').onclick=()=>removeQueuedPOD(podSelected);
+ const norm=v=>String(v||'').replace(/[^a-z0-9]/gi,'').toUpperCase();const update=()=>{const mismatch=f.ocr&&norm(f.ocr.VEHICLE)!==norm(tripTruck(t)?.truck_number);$('podReviewWarning').textContent=mismatch?'Vehicle mismatch — selected trip '+tripTruck(t)?.truck_number+' / document '+f.ocr.VEHICLE:f.uncertain?'Review required: check fields and page grouping.':'';if(f.ocr){$('podReviewConfirm').disabled=!!mismatch;if(mismatch){f.verified=false;$('podReviewConfirm').checked=false}}$('podSaveAll').disabled=ocrBusy||podSaving||!podQueue.length||(billingOCR(t)&&podQueue.some(x=>!x.verified));};
+ if(f.ocr){panel.querySelectorAll('input:not([type=checkbox])').forEach(x=>x.oninput=()=>{if(x.type!=="date"){const a=x.selectionStart,b=x.selectionEnd;x.value=x.value.toUpperCase();if(a!==null)x.setSelectionRange(a,b)}f.ocr[x.id.replace(`ocr_${podSelected}_`,'')]=x.value;f.verified=false;$('podReviewConfirm').checked=false;update()});$('podReviewConfirm').onchange=e=>{f.verified=e.target.checked;update()}}update();
+ }else $('podSaveAll').disabled=true;
 }
 let ocrBusy=false, podSaving=false;
 function billingOCR(t){return !t._market && /billing/i.test(tripParty(t)?.party_type||"")}
+// Browser-only POD reader. Documents stay in browser memory until existing Save.
+let podPdfPromise,podWorkerPromise;
+function podScript(url,ready){return new Promise((resolve,reject)=>{if(ready())return resolve();const s=document.createElement('script');s.src=url;s.onload=()=>ready()?resolve():reject(Error('OCR library unavailable'));s.onerror=()=>{s.remove();reject(Error('Cannot download OCR library; check internet connection.'))};document.head.append(s);});}
+function podPdf(){return podPdfPromise ||= (async()=>{await podScript('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',()=>!!window.pdfjsLib);window.pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';return window.pdfjsLib;})().catch(e=>{podPdfPromise=null;throw e});}
+function podWorker(){return podWorkerPromise ||= (async()=>{await podScript('https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js',()=>!!window.Tesseract);return window.Tesseract.createWorker('eng',1,{logger:m=>{if(m.status==='recognizing text'&&ocrBusy)$('podUploadNote').textContent='Browser OCR: '+Math.round(m.progress*100)+'%';}});})().catch(e=>{podWorkerPromise=null;throw e});}
+function podCompact(s){return s.toUpperCase().replace(/[^A-Z]/g,'')}
+function podMain(s){const c=podCompact(s);return c.includes('EKTATRANSPORT')&&c.includes('LRNO')&&(c.includes('FREIGHTDETAIL')||c.includes('RECEIVERSACKNOWLEDGEMENT'))&&!c.includes('TAXINVOICE')}
+function podInvoice(s){const c=podCompact(s);return c.includes('TAXINVOICE')&&!c.includes('EKTATRANSPORT')}
+function podSpace(s){return s.replace(/([a-z])([A-Z])/g,'$1 $2').replace(/\b[A-Za-z0-9]{5,}\b/g,t=>{let r=t,a=[];const re=/(REFRIGERATOR|APPLIANCES|INDUSTRIES|ELECTRONICS|TRANSPORT|LOGISTICS|PRIVATE|LIMITED|FACTORY|TRADERS|ENTERPRISES|HAIER|INDIA|JAIPUR|KHASRA|NOIDA|GREATER|PUNE|PVT|LTD|HIL|SHOP|AKASH|GANGA|ROAD|SECTOR|NAGAR|MARKET|WAREHOUSE|\d+)$/i;while(r){const m=r.match(re);if(!m)break;a.unshift(m[0]);r=r.slice(0,-m[0].length)}return r&&r.length<3?t:[r,...a].filter(Boolean).join(' ')}).replace(/SHOP\s*NO\s*\.\s*/gi,'SHOP NO. ').trim()}
+function podExtract(text){const f={LR_NUMBER:'',LR_DATE:'',CONSIGNOR:'',CONSIGNEE:'',VEHICLE_TYPE:'',QTY:'',INVOICE_NO:'',VEHICLE:'',FROM:'',TO:'',WEIGHT:''};const lines=text.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);const set=(k,v)=>{if(v&&!f[k])f[k]=v.trim()};for(let i=0;i<lines.length;i++){const l=lines[i],n=lines[i+1]||'',s=l+' '+n;let m;
+if((m=s.match(/\bLR\s*NO\.?\s*[:.]?\s*(\d{4}[/-]\d{1,2}[/-]\d{4,10})/i)))set('LR_NUMBER',m[1]);
+if((m=s.match(/\bLR\s*DATE\s*[:.]?\s*(\d{1,4}[./-]\d{1,2}[./-]\d{2,4})/i))){let a=m[1].split(/[./-]/);if(a[0].length!==4)a.reverse();if(a[0].length===2)a[0]='20'+a[0];const d=a.map((x,j)=>j?x.padStart(2,'0'):x).join('-');if(/^\d{4}-\d{2}-\d{2}$/.test(d)&&!isNaN(Date.parse(d)))set('LR_DATE',d)}
+if((m=s.match(/(?:VEHICLE|TRUCK|LORRY)\s*(?:NO\.?|NUMBER)\s*:?\s*([A-Z]{2}\s*\d{1,2}\s*[A-Z]{1,3}\s*\d{4})/i)))set('VEHICLE',m[1].replace(/\s/g,'').toUpperCase());
+if((m=s.match(/VEHICLE\s*(?:TYPE|SIZE)\s*:?\s*(\d{2}\s*FT[A-Z0-9-]*)/i)))set('VEHICLE_TYPE',m[1].replace(/\s/g,''));
+for(const k of ['FROM','TO','CONSIGNOR','CONSIGNEE']){m=l.match(new RegExp('\\b'+k+'\\s*[:.]\\s*(.*)','i'));if(m){let v=(m[1]||n).split(/\b(?:FROM|TO|CONSIGNOR|CONSIGNEE|LR\s*(?:NO|DATE)|VEHICLE\s*(?:NO|TYPE))\s*:/i)[0];set(k,podSpace(v.split(/\||\bCONSIGNEE\s*COPY\b|\bINSURANC[A-Z]*\b/i)[0]).replace(/[|]+$/g,'').trim())}}
+if((m=s.match(/TOTAL\s*(?:QUANTITY|QTY)\s*:?\s*(\d{1,6})\b/i)))set('QTY',m[1]);
+if((m=l.match(/GROSS\s*WEIGHT\s*(?:\(KGS?\))?\s*:?\s*([\d,]+)/i)))set('WEIGHT',m[1].replace(/,/g,''));
+if(/INVOICE\s*(?:NO\.?|NUMBER)/i.test(l)){m=s.match(/INVOICE\s*(?:NO\.?|NUMBER)\s*:?\s*(\d{6,16})\b/i);const v=m?.[1]||lines.slice(i+1,i+13).find(x=>/^\d{8,14}$/.test(x));if(v)f.INVOICE_NO=[...new Set([...f.INVOICE_NO.split(', ').filter(Boolean),v])].join(', ')}
+}return f}
+async function podBrowserRead(file){if(!file.size||file.size>25000000)throw Error('File must be 1 byte to 25 MB');const start=performance.now(),groups=[];let doc;const workerRead=async canvas=>(await (await podWorker()).recognize(canvas)).data.text;function add(text,i){const fields=podExtract(text);const prev=groups.at(-1);if(prev&&(!podMain(text)||!fields.LR_NUMBER||fields.LR_NUMBER===prev.fields.LR_NUMBER)){prev.end=i;if(!podInvoice(text))prev.uncertain=true;return}groups.push({start:i,end:i,fields,uncertain:!podMain(text)||!fields.LR_NUMBER||!fields.QTY||!fields.VEHICLE})}
+try{if(/\.pdf$/i.test(file.name)||file.type==='application/pdf'){doc=await (await podPdf()).getDocument({data:await file.arrayBuffer(),isEvalSupported:false}).promise;if(doc.numPages>12)throw Error('Maximum 12 pages');for(let i=1;i<=doc.numPages;i++){const p=await doc.getPage(i);const items=(await p.getTextContent()).items;let text='',y=null;for(const x of items){if(!x.str)continue;const ny=x.transform[5];text+=(y!==null&&Math.abs(ny-y)>3?'\n':' ')+x.str;y=ny;if(x.hasEOL){text+='\n';y=null}}if(i>1&&podInvoice(text)){groups.at(-1).end=i;continue}if(!(podMain(text)&&podExtract(text).LR_NUMBER&&podExtract(text).QTY&&podExtract(text).VEHICLE)){const v=p.getViewport({scale:2});const c=document.createElement('canvas');c.width=Math.ceil(v.width);c.height=Math.ceil(v.height);await p.render({canvasContext:c.getContext('2d'),viewport:v}).promise;if(i>1){const h=document.createElement('canvas');h.width=c.width;h.height=Math.ceil(c.height*.15);h.getContext('2d').drawImage(c,0,0,h.width,h.height,0,0,h.width,h.height);const title=await workerRead(h);if(podInvoice(title)){groups.at(-1).end=i;continue}}text=await workerRead(c);if(podMain(text)&&c.width/c.height>1.25&&c.width/c.height<1.55){const crop=async(x,y,w,h)=>{const a=document.createElement('canvas');a.width=Math.round(c.width*w*2);a.height=Math.round(c.height*h*2);a.getContext('2d').drawImage(c,c.width*x,c.height*y,c.width*w,c.height*h,0,0,a.width,a.height);return (await (await podWorker()).recognize(a)).data.text.trim()};const q=await crop(.235,.718,.045,.033), item=await crop(.225,.515,.055,.035), inv=await crop(.008,.255,.15,.13);const qty=q.match(/^\s*(\d{1,6})\s*$/), iq=item.match(/^\s*(\d{1,6})\s*$/);const invoices=[...new Set(inv.match(/\b\d{8,14}\b/g)||[])];add(text,i);const g=groups.at(-1);if(g.start===i){g.fields.QTY=qty&&iq&&qty[1]===iq[1]?qty[1]:'';if(invoices.length)g.fields.INVOICE_NO=invoices.join(', ');g.uncertain=true}p.cleanup();continue}}add(text,i);p.cleanup()} }else if(file.type.startsWith('image/')){add(await workerRead(file),1)}else throw Error('Only PDF or image files allowed');return {groups,seconds:(performance.now()-start)/1000};}finally{if(doc)await doc.destroy()}}
+
+function transportRef(t){const d=dateOnly(t.loading_date),v=clean(tripTruck(t)?.truck_number).toUpperCase();if(!/^\d{4}-\d{2}-\d{2}$/.test(d)||!v)throw Error('Original loading date and vehicle required');return d.split('-').reverse().join('-')+' ('+v+')';}
+function namedPOD(t,lr){const v=clean(tripTruck(t)?.truck_number).toUpperCase();if(!billingOCR(t))return transportRef(t)+'.pdf';const n=clean(lr).split('/').pop().replace(/[^A-Z0-9_-]/gi,'');return (n?'LR NO.'+n:'POD-'+safeName(t.trip_number))+' ('+v+').pdf';}
+async function mergeQueuedPDF(files){const lib=await loadPdfLib(),out=await lib.PDFDocument.create();for(const f of files){if(f.type==='application/pdf'||/\.pdf$/i.test(f.name)){const pdf=await lib.PDFDocument.load(await f.arrayBuffer());for(const page of await out.copyPages(pdf,pdf.getPageIndices()))out.addPage(page);}else{const bitmap=await createImageBitmap(f),c=document.createElement('canvas');c.width=bitmap.width;c.height=bitmap.height;c.getContext('2d').drawImage(bitmap,0,0);bitmap.close();const b=await new Promise((resolve,reject)=>c.toBlob(x=>x?resolve(x):reject(Error('Image conversion failed')),'image/jpeg',.95));const img=await out.embedJpg(await b.arrayBuffer()),page=out.addPage([img.width,img.height]);page.drawImage(img,{x:0,y:0,width:img.width,height:img.height});}}return out.save();}
 async function queuePODFiles(){
  const input=$("podUploadFile"),t=trips.find(x=>String(x.id)===String($("podUploadTripId")?.value));
  if(!t)return;
@@ -578,16 +608,14 @@ async function queuePODFiles(){
   ocrBusy=true; input.disabled=true; $("podSaveAll").disabled=true;
   try{for(const file of chosen){
    $("podUploadNote").textContent="Reading all pages: "+file.name;
-   const form=new FormData();form.append("file",file);
-   const res=await fetch("http://127.0.0.1:8765/pod-read",{method:"POST",body:form});
-   if(!res.ok)throw Error(await res.text());
-   const result=await res.json();
+   const result=await podBrowserRead(file);
+   console.info("[POD Browser OCR]",result.seconds.toFixed(2),"seconds");
    if($("podUploadTripId").value!==String(t.id)||!$("podUploadModal").classList.contains("show"))throw Error("Upload form changed; select again.");
    const lib=await loadPdfLib(); const pdf=/\.pdf$/i.test(file.name)||file.type==="application/pdf"?await lib.PDFDocument.load(await file.arrayBuffer()):null;
    if(podPaths(t).length+podQueue.length+result.groups.length>100)throw Error("Maximum 100 PODs per trip.");
-   for(const g of result.groups){let f=file;if(pdf){const out=await lib.PDFDocument.create();const pages=await out.copyPages(pdf,Array.from({length:g.end-g.start+1},(_,i)=>g.start-1+i));pages.forEach(p=>out.addPage(p));f=new File([await out.save()],safeName(file.name.replace(/\.pdf$/i, ""))+"-POD-"+g.start+".pdf",{type:"application/pdf"});} f.ocr=g.fields;f.pageRange=g.start+"–"+g.end;f.uncertain=g.uncertain;podQueue.push(f);}
+   for(const g of result.groups){let f=file;if(pdf){const out=await lib.PDFDocument.create();const pages=await out.copyPages(pdf,Array.from({length:g.end-g.start+1},(_,i)=>g.start-1+i));pages.forEach(p=>out.addPage(p));f=new File([await out.save()],safeName(file.name.replace(/\.pdf$/i, ""))+"-POD-"+g.start+".pdf",{type:"application/pdf"});} f.ocr=Object.fromEntries(Object.entries(g.fields).map(([k,v])=>[k,String(v??"").trim().toUpperCase()]));f.pageRange=g.start+"–"+g.end;f.uncertain=g.uncertain;podQueue.push(f);}
   } $("podUploadNote").textContent="Verify LR boundaries and all fields before saving.";
-  }catch(e){$("podUploadNote").textContent="OCR failed: "+e.message;alert("OCR failed. Start local OCR service and retry. "+e.message)}finally{ocrBusy=false;input.disabled=false;input.value="";renderPODQueue()}return;
+  }catch(e){$("podUploadNote").textContent="OCR failed: "+e.message;alert("Browser OCR failed. Check internet and retry. "+e.message)}finally{ocrBusy=false;input.disabled=false;input.value="";renderPODQueue()}return;
  }
  const capacity=100-podPaths(t).length-podQueue.length;
  if(chosen.length>capacity){alert(`Only ${Math.max(0,capacity)} more POD(s) can be added to this trip.`);input.value="";return}
@@ -612,6 +640,7 @@ async function savePODDocument(e){
  const btn=$("podSaveAll");btn.disabled=true;podSaving=true;
  const uploaded=[];let committed=false;
  try{
+  if(!billingOCR(t)){const ref=transportRef(t);const f=new File([await mergeQueuedPDF(podQueue)],namedPOD(t),{type:'application/pdf'});f.ocr={LR_NUMBER:ref,VEHICLE:clean(tripTruck(t)?.truck_number).toUpperCase()};podQueue=[f];}
   // Fetch latest notes before saving so concurrent uploads cannot silently overwrite a slot.
   const latest=await S.from(tableFor(t)).select("notes").eq("id",tripId).single();
   if(latest.error)throw latest.error;
@@ -619,16 +648,17 @@ async function savePODDocument(e){
   const keys=Array.from({length:100},(_,i)=>i?`POD_DOC_PATH_${i+1}`:"POD_DOC_PATH");
   const slots=keys.filter(k=>!getNote(notes,k));
   if(slots.length<podQueue.length)throw new Error("POD slots changed. Refresh and try again.");
-  if(billingOCR(t)){const existing=new Set(documentGroups({notes}).map(d=>clean(d.values.LR_NUMBER).toUpperCase()).filter(Boolean));if(podQueue.some(f=>existing.has(clean(f.ocr.LR_NUMBER).toUpperCase())))throw Error("LR already uploaded to this trip.");}
+  if(billingOCR(t)){const existing=new Set(documentGroups({notes}).map(d=>clean(d.values.LR_NUMBER).toUpperCase()).filter(Boolean));if(podQueue.some(f=>existing.has(clean(f.ocr.LR_NUMBER).toUpperCase())))throw Error("LR already uploaded. Existing document remains safe; use original combined PDF for initial upload.");}
   for(let i=0;i<podQueue.length;i++){
-   const file=podQueue[i];$("podUploadNote").textContent=`Uploading ${i+1}/${podQueue.length}: ${file.name}`;
+   let file=podQueue[i];if(billingOCR(t)){const original=file;file=new File([await mergeQueuedPDF([original])],namedPOD(t,original.ocr.LR_NUMBER),{type:"application/pdf"});file.ocr=original.ocr;}$("podUploadNote").textContent=`Uploading ${i+1}/${podQueue.length}: ${file.name}`;
    const path=`${t._market?"market/":""}${tripId}/${Date.now()}-${i}-${Math.random().toString(36).slice(2,10)}-${safeName(file.name)}`;
    const up=await S.storage.from("pod-documents").upload(path,file,{cacheControl:"3600",upsert:false,contentType:file.type||undefined});
    if(up.error)throw up.error;
    uploaded.push(up.data?.path||path);
    notes=putNote(notes,slots[i],uploaded[i]);
-   if(file.ocr){const slot=keys.indexOf(slots[i])+1;for(const [k,v] of Object.entries(file.ocr)){if(!v)continue;notes=putNote(notes,`POD_${k}_DOC_${slot}`,v);if(!getNote(notes,`POD_${k}`))notes=putNote(notes,`POD_${k}`,v);} }
+   if(file.ocr){const slot=keys.indexOf(slots[i])+1;for(const [k,v] of Object.entries(file.ocr)){if(!v)continue;notes=putNote(notes,`POD_${k}_DOC_${slot}`,String(v).trim().toUpperCase());if(!getNote(notes,`POD_${k}`))notes=putNote(notes,`POD_${k}`,String(v).trim().toUpperCase());} }
   }
+  if(!billingOCR(t))notes=putNote(notes,"POD_LR_NUMBER",transportRef(t));
   notes=putNote(notes,"POD_STATUS","RECEIVED");
   notes=putNote(notes,"POD_RECEIVED_AT",new Date().toISOString());
   if(!getNote(notes,"POD_RECEIVED_DATE"))notes=putNote(notes,"POD_RECEIVED_DATE",today());
@@ -675,7 +705,7 @@ async function combinedPODs(id,preview=false,slot=null,singleIndex=null){
  const group=slot===null?null:documentGroups(t).find(d=>d.slot===slot);
  const paths=singleIndex!==null?[podPaths(t)[singleIndex]].filter(Boolean):slot===null?podPaths(t):group?.paths||[];
  if(!paths.length){alert('No POD documents found.');return;}
- const name=`POD-${safeName(t.trip_number||'trip')}-${slot===null?'ALL':safeName(group.values.LR_NUMBER||String(slot))}.pdf`;
+ const name=namedPOD(t,group?.values.LR_NUMBER||displayLRNumber(t));
  const session=preview?openPODPreview(`POD Preview · ${tripTruck(t)?.truck_number||''} · ${group?.values.LR_NUMBER||t.trip_number||''}`):null;
  try{
   const lib=await loadPdfLib(),out=await lib.PDFDocument.create();
@@ -698,10 +728,10 @@ async function combinedPODs(id,preview=false,slot=null,singleIndex=null){
   if(!preview){downloadPDFBlob(blob,name);return;}
   if(session!==podPreviewSession)return;
   podPreviewUrl=URL.createObjectURL(blob);const frame=document.createElement('iframe');frame.title='Combined POD PDF';frame.src=podPreviewUrl+'#page=1&view=Fit';
-  $("podPreviewBody").replaceChildren(frame);$("podPreviewDownload").disabled=false;$("podPreviewDownload").onclick=()=>downloadPDFBlob(blob,name);
+  $("podPreviewBody").replaceChildren(frame);$("podPreviewDownload").disabled=false;$("podPreviewDownload").onclick=()=>slot===null&&billingOCR(t)&&documentGroups(t).length>1?downloadAllPODs(id):downloadPDFBlob(blob,name);
  }catch(err){console.error('[EKTA POD] PDF failed',err);if(preview){if(session===podPreviewSession)$("podPreviewBody").textContent='Unable to open POD: '+err.message;}else alert('Download failed: '+err.message);}
 }
-function downloadAllPODs(id){return combinedPODs(id,false)}
+async function downloadAllPODs(id){const t=trips.find(x=>String(x.id)===String(id));if(!t)return;if(!billingOCR(t))return combinedPODs(id,false);for(const d of documentGroups(t))await combinedPODs(id,false,d.slot);}
 function viewAllPODs(id){return combinedPODs(id,true)}
 function viewDocumentGroup(id,slot){return combinedPODs(id,true,slot)}
 function downloadDocumentGroup(id,slot){return combinedPODs(id,false,slot)}
@@ -716,23 +746,7 @@ async function signedPODUrl(t,index=0){
 }
 
 function viewPOD(id,index=0){return combinedPODs(id,true,null,index)}
-async function downloadPOD(id,index=0){
- const t=trips.find(x=>String(x.id)===String(id));if(!t)return;
- try{
-  const url=await signedPODUrl(t,index);
-  const a=document.createElement("a");
-  a.href=url;
-  a.download=`POD-${t.trip_number||"document"}-${index+1}`;
-  a.target="_blank";
-  a.rel="noopener";
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
- }catch(err){
-  console.error("[EKTA POD] Download failed:",err);
-  alert("Download POD failed: "+(err.message||"Storage error"));
- }
-}
+async function downloadPOD(id,index=0){const t=trips.find(x=>String(x.id)===String(id));if(!t)return;if(!billingOCR(t))return combinedPODs(id,false);const d=documentGroups(t).find(x=>x.paths.includes(podPaths(t)[index]));if(d)return combinedPODs(id,false,d.slot);}
 
 // POD material fields are persisted in the existing trip notes, without schema/RLS changes.
 const POD_MATERIAL_FIELDS=[
@@ -784,18 +798,18 @@ function popupSelect(label,id,items,selected){
  return `<div class="field"><label>${label}</label><select id="${id}" class="pod-edit-select ${id==="podEditTruck"?"pod-popup-truck":""}" style="width:100%;padding:10px;border-radius:8px" ${id==="podEditParty"?'onchange="window.EktaPOD.refreshEditDerived()"':""}>${items.map(x=>`<option value="${esc(x.id)}" ${String(x.id)===String(selected)?"selected":""}>${esc(x.name)}</option>`).join("")}</select></div>`;
 }
 
-const docFields=[['LR_NUMBER','LR Number'],['LR_DATE','LR Date'],['CONSIGNOR','Consignor'],['CONSIGNEE','Consignee'],['VEHICLE_TYPE','Vehicle Type'],['QTY','Quantity'],['WEIGHT','Weight (kg)'],['INVOICE_NO','Invoice Numbers'],['PACKING_DAMAGE_QTY','Packing Damage Qty'],['SHORT_QTY','Short Qty']];
+const docFields=[['LR_NUMBER','LR Number'],['LR_DATE','LR Date'],['CONSIGNOR','Consignor'],['CONSIGNEE','Consignee'],['VEHICLE_TYPE','Vehicle Type'],['QTY','Quantity'],['WEIGHT','Weight (kg)'],['INVOICE_NO','Invoice Numbers'],['PACKING_DAMAGE_QTY','Packing Damage Qty'],['SHORT_QTY','Short Qty'],['VEHICLE','Vehicle Number'],['FROM','From'],['TO','To']];
 function documentGroups(t){
  const groups=[]; for(let slot=1;slot<=100;slot++){
  const path=getNote(t.notes,slot===1?'POD_DOC_PATH':`POD_DOC_PATH_${slot}`);if(!path)continue;
- const mobile=path.match(/\/(pod_[^/]+?)-page_\d+-/);const key=mobile?mobile[1]:`slot-${slot}`;
+ const mobile=path.match(/\/(pod_[^/]+?)-page_\d+-/);const lr=clean(getNote(t.notes,`POD_LR_NUMBER_DOC_${slot}`)).toUpperCase();const key=lr?`lr-${lr}`:mobile?mobile[1]:`slot-${slot}`;
  let d=groups.find(x=>x.key===key);if(!d){d={key,slot,paths:[],values:{}};groups.push(d);for(const [k] of docFields)d.values[k]=getNote(t.notes,`POD_${k}_DOC_${slot}`);}
  d.paths.push(path);
  }return groups;
 }
 function docCategory(v){const norm=x=>clean(x).normalize('NFKD').replace(/[\u0300-\u036f]/g,'');const a=norm(v.CONSIGNOR),b=norm(v.CONSIGNEE);if(!a||!b)return 'REVIEW REQUIRED';const x=/\bhaier\b/i.test(a),y=/\bhaier\b/i.test(b);return x&&y?'HAIER TO HAIER':x?'HAIER TO OTHER':y?'OTHER TO HAIER':'REVIEW REQUIRED';}
 function docPanel(t){const ds=documentGroups(t);if(!ds.length)return '<div class="full mini">No uploaded POD documents.</div>';const haier=!t._market&&/\bhaier\b/i.test(tripParty(t)?.name||'');const totals=['QTY','WEIGHT','PACKING_DAMAGE_QTY','SHORT_QTY'].map(k=>{const known=ds.filter(d=>d.values[k]!==''&&Number.isFinite(Number(d.values[k])));return `${docFields.find(f=>f[0]===k)[1]}: ${known.length?known.reduce((a,d)=>a+Number(d.values[k]),0):'—'}${known.length<ds.length?' (incomplete)':''}`});const cats=new Set(ds.map(d=>docCategory(d.values)));return `<div class="full pod-doc-panel"><div class="pod-doc-summary"><b>${ds.length} POD(s)</b> · ${totals.map(esc).join(' · ')}${haier?`<br><b>Trip category: ${cats.size===1?esc([...cats][0]):'REVIEW REQUIRED — mixed categories'}</b>`:''}</div>${ds.map((d,i)=>`<details class="pod-doc-detail" ${i===0?'open':''}><summary>POD ${i+1} · ${d.paths.length} page(s) · ${esc(d.values.LR_NUMBER||'LR not entered')}${haier?' · '+esc(docCategory(d.values)):''}</summary><div class="grid2 pod-popup-grid">${docFields.map(([k,label])=>popupField(label,`podDoc_${d.slot}_${k}`,d.values[k],k==='LR_DATE'?'date':['QTY','WEIGHT','PACKING_DAMAGE_QTY','SHORT_QTY'].includes(k)?'number':'text',k==='WEIGHT'?'min="0" step="any"':['QTY','PACKING_DAMAGE_QTY','SHORT_QTY'].includes(k)?'min="0" step="1"':'')).join('')}</div><div class="footer"><button class="btn" onclick="window.EktaPOD.viewDocumentGroup('${esc(t.id)}',${d.slot})">View POD</button><button class="btn" onclick="window.EktaPOD.downloadDocumentGroup('${esc(t.id)}',${d.slot})">Download PDF</button><button class="btn green" onclick="window.EktaPOD.saveDocumentFields('${esc(t.id)}',${d.slot},this)">Save POD ${i+1}</button></div></details>`).join('')}</div>`;}
-async function saveDocumentFields(id,slot,button){const t=trips.find(x=>String(x.id)===String(id));if(!t)return;button.disabled=true;try{const d=documentGroups(t).find(x=>x.slot===slot);if(!d)throw Error('Document missing');const values={};for(const [k] of docFields){const v=clean($(`podDoc_${slot}_${k}`).value);if(/[\[\]\r\n]/.test(v))throw Error('Remove brackets and line breaks');if(['QTY','WEIGHT','PACKING_DAMAGE_QTY','SHORT_QTY'].includes(k)&&v!==''&&(!Number.isFinite(Number(v))||Number(v)<0||(k!=='WEIGHT'&&!Number.isInteger(Number(v)))))throw Error('Invalid quantity or weight');values[k]=v;}let notes=t.notes||'';for(const [k] of docFields)notes=putNote(notes,`POD_${k}_DOC_${slot}`,values[k]);const ds=documentGroups({...t,notes});const haier=!t._market&&/\bhaier\b/i.test(tripParty(t)?.name||'');if(haier){const cats=new Set(ds.map(x=>docCategory(x.values)));notes=putNote(notes,'POD_TRIP_CATEGORY',cats.size===1?[...cats][0]:'REVIEW REQUIRED');}let q=S.from(tableFor(t)).update({notes}).eq('id',id);q=t.notes==null?q.is('notes',null):q.eq('notes',t.notes);const r=await q.select('id');if(r.error)throw r.error;if(!r.data?.length)throw Error('Trip changed elsewhere. Refresh and retry.');t.notes=notes;render();openTrip(id);alert('POD details saved.');}catch(e){alert('POD save failed: '+e.message);}finally{button.disabled=false;}}
+async function saveDocumentFields(id,slot,button){const t=trips.find(x=>String(x.id)===String(id));if(!t)return;button.disabled=true;try{const d=documentGroups(t).find(x=>x.slot===slot);if(!d)throw Error('Document missing');const values={};for(const [k] of docFields){const v=clean($(`podDoc_${slot}_${k}`).value).toUpperCase();if(/[\[\]\r\n]/.test(v))throw Error('Remove brackets and line breaks');if(['QTY','WEIGHT','PACKING_DAMAGE_QTY','SHORT_QTY'].includes(k)&&v!==''&&(!Number.isFinite(Number(v))||Number(v)<0||(k!=='WEIGHT'&&!Number.isInteger(Number(v)))))throw Error('Invalid quantity or weight');values[k]=v;}let notes=t.notes||'';for(const [k] of docFields)notes=putNote(notes,`POD_${k}_DOC_${slot}`,values[k]);const ds=documentGroups({...t,notes});const haier=!t._market&&/\bhaier\b/i.test(tripParty(t)?.name||'');if(haier){const cats=new Set(ds.map(x=>docCategory(x.values)));notes=putNote(notes,'POD_TRIP_CATEGORY',cats.size===1?[...cats][0]:'REVIEW REQUIRED');}let q=S.from(tableFor(t)).update({notes}).eq('id',id);q=t.notes==null?q.is('notes',null):q.eq('notes',t.notes);const r=await q.select('id');if(r.error)throw r.error;if(!r.data?.length)throw Error('Trip changed elsewhere. Refresh and retry.');t.notes=notes;render();openTrip(id);alert('POD details saved.');}catch(e){alert('POD save failed: '+e.message);}finally{button.disabled=false;}}
 
 function openTrip(id){
  const t=trips.find(x=>String(x.id)===String(id));if(!t)return;
@@ -811,7 +825,7 @@ function openTrip(id){
  ${market?read("Party / Client",p?.name):popupSelect("Party / Client","podEditParty",parties.map(x=>({id:x.id,name:x.name||"Party"})).sort((a,b)=>a.name.localeCompare(b.name)),t.party_id)}
  <div class="field"><label>Party Type / Zone</label><input id="podEditPartyTypeZone" readonly value="${esc((p?.party_type||"—")+" / "+(p?.zone||"—"))}"></div>
  ${market?read("Loading Date",fmt(t.loading_date)):field("Loading Date","podEditLoadingDate",dateOnly(t.loading_date),"date")}
- ${market?read("LR Date",fmt(t.lr_date||t.start_date)):field("LR Date","podEditLRDate",dateOnly(t.lr_date||t.start_date),"date")}
+ ${read("Program Date",fmt(t.program_date))}
  ${market?read("LR Number",displayLRNumber(t)):field("LR Number","podEditLRNumber",displayLRNumber(t))}
  <div class="pod-popup-section full">Document-wise POD Details</div>
  ${docPanel(t)}
@@ -854,7 +868,7 @@ async function savePopupTrip(id){
  const btn=$("podPopupSave");if(btn)btn.disabled=true;
  try{await saveInlineEdit(id)}finally{if(btn&&document.contains(btn))btn.disabled=false}
 }
-function closeModal(id){if(id==="podUploadModal"&&(ocrBusy||podSaving))return;$(id)?.classList.remove("show")}
+function closeModal(id){if(id==="podUploadModal"&&(ocrBusy||podSaving))return;if(id==="podUploadModal")releasePodPreview();$(id)?.classList.remove("show")}
 function shiftDate(n){}
 function setToday(){}
 async function refresh(){await loadAll()}
@@ -943,7 +957,17 @@ const courierParties=()=>parties.filter(p=>clean(p.party_type).toLowerCase().rep
 const ckey=v=>clean(v).toLowerCase().replace(/\s+/g,' ');
 async function courierRead(table){let out=[];for(let i=0;;i+=500){const r=await S.from(table).select('*').order(table==='pod_courier_items'?'trip_id':table==='pod_courier_addresses'?'party_id':'id').range(i,i+499);if(r.error)throw r.error;out.push(...r.data);if(r.data.length<500)return out;}}
 function courierMessage(s){$('courierMsg').textContent=s;}
-async function courierOpen(){ $('courierModal').classList.add('show'); $('courierModal').querySelector('.mb').focus(); $('courierDate').value=today(); $('courierParty').innerHTML='<option value="">Select transporter / branch</option>'+courierParties().map(p=>`<option value="${esc(p.id)}">${esc(p.party_code)} · ${esc(p.name)} · ${esc(p.city)}</option>`).join(''); await courierReload(); }
+let courierSenderBusy=false;
+async function courierSenderLoad(){
+ $('courierSender').value='';
+ const r=await S.from('pod_courier_sender_settings').select('sender').eq('id',1).maybeSingle();
+ if(r.error)throw r.error;
+ $('courierSender').value=r.data?.sender||'';
+}
+function courierSenderOpen(){ $('courierSenderPopup').hidden=false; $('courierSenderEdit').value=$('courierSender').value; $('courierSenderStatus').textContent=''; $('courierSenderEdit').focus(); }
+function courierSenderClose(){if(!courierSenderBusy)$('courierSenderPopup').hidden=true;}
+async function courierSenderSave(){if(courierSenderBusy)return;const sender=clean($('courierSenderEdit').value);if(!sender){$('courierSenderStatus').textContent='Enter sender address and contact number.';return;}courierSenderBusy=true;$('courierSenderSave').disabled=true;try{const r=await S.from('pod_courier_sender_settings').upsert({id:1,sender}).select('sender').single();if(r.error||r.data?.sender!==sender)throw r.error||Error('Save not confirmed');$('courierSender').value=r.data.sender;$('courierSenderPopup').hidden=true;courierMessage('Permanent sender address saved.');}catch(e){$('courierSenderStatus').textContent='Save failed: '+e.message;}finally{courierSenderBusy=false;$('courierSenderSave').disabled=false;}}
+async function courierOpen(){ $('courierModal').classList.add('show'); $('courierModal').querySelector('.mb').focus(); $('courierDate').value=today(); $('courierParty').innerHTML='<option value="">Select transporter / branch</option>'+courierParties().map(p=>`<option value="${esc(p.id)}">${esc(p.party_code)} · ${esc(p.name)} · ${esc(p.city)}</option>`).join(''); await courierReload(); try{await courierSenderLoad();}catch(e){courierMessage('Sender settings unavailable: '+e.message);} }
 async function courierReload(){try{[courierAddresses,courierHistory,courierItems]=await Promise.all(['pod_courier_addresses','pod_courier_dispatches','pod_courier_items'].map(courierRead));courierMessage('');courierRender();}catch(e){courierMessage('Courier setup/read failed: '+e.message);$('courierTrips').innerHTML='';$('courierSave').disabled=true;}}
 function courierRender(){const id=$('courierParty').value,a=courierAddresses.find(x=>x.party_id===id);$('courierAddress').value=a?.address||'';$('courierPhone').value=a?.phone||'';const used=new Set(courierItems.map(x=>x.trip_id));const eligible=podRecords().filter(t=>!t._market&&String(t.party_id)===id&&['RECEIVED','VERIFIED'].includes(podStatus(t))&&!used.has(t.id));$('courierTrips').innerHTML=eligible.map(t=>`<tr><td><input type="checkbox" class="courierPick" value="${esc(t.id)}"></td><td>${esc(tripTruck(t)?.truck_number)}</td><td>${esc(t.from_location)} → ${esc(t.to_location)}</td><td>${esc(fmt(t.program_date))}</td><td><input type="number" min="1" value="${Math.max(1,documentGroups(t).length)}" data-count="${esc(t.id)}" style="width:65px"></td></tr>`).join('')||'<tr><td colspan="5">No eligible undispatched trips</td></tr>';$('courierSave').disabled=!eligible.length;$('courierHistory').innerHTML=courierHistory.slice().sort((a,b)=>b.created_at.localeCompare(a.created_at)).map(h=>`<tr><td>${esc(h.dispatch_date)}</td><td>${esc(h.recipient)}</td><td>${courierItems.filter(i=>i.dispatch_id===h.id).reduce((n,i)=>n+i.pod_count,0)}</td><td>${esc(h.docket||'—')}</td><td><button class="btn" onclick="EktaCourier.print('${esc(h.id)}')">Reprint</button></td></tr>`).join('');}
 async function courierAddressSave(){try{const id=$('courierParty').value,address=clean($('courierAddress').value);if(!id||!address)throw Error('Select transporter and enter address');const r=await S.from('pod_courier_addresses').upsert({party_id:id,address,phone:clean($('courierPhone').value),updated_at:new Date().toISOString()}).select();if(r.error||!r.data?.length)throw r.error||Error('Save not confirmed');await courierReload();courierMessage('Address saved');}catch(e){courierMessage(e.message);}}
@@ -959,14 +983,14 @@ function courierImportRender(){
 function courierMatchDisplay(i){const r=courierPreview[i],el=$('courierPartyMatch'+i);if(!el)return;el.innerHTML=r.p?esc(r.p.name)+' · '+esc(r.p.city):r.choices?.length>1?`<select aria-label="Choose branch" onchange="EktaCourier.match(${i},this.value)"><option value="">Choose branch</option>${r.choices.map(p=>`<option value="${esc(p.id)}">${esc(p.name)} · ${esc(p.city)}</option>`).join('')}</select>`:'—';}
 function courierCode(i,value){const r=courierPreview[i];if(!r)return;r.code=value;r.suggested=false;r.choices=courierParties().filter(p=>clean(value)&&ckey(p.party_code)===ckey(value));r.p=r.choices.length===1?r.choices[0]:null;r.codeError=r.choices.length>1?'Choose branch':clean(value)?'Code not found':'Enter party code';courierMatchDisplay(i);courierValidate();}
 function courierMatch(i,id){const r=courierPreview[i];if(!r)return;r.p=(r.choices||[]).find(p=>String(p.id)===id)||null;courierValidate();}
-function courierKeys(e){const m=$('courierModal');if(!m?.classList.contains('show'))return;const keys=['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','PageUp','PageDown','Home','End','Tab','Enter',' '];if(!keys.includes(e.key))return;const t=e.target,inside=m.contains(t);e.stopImmediatePropagation();if(inside&&t.matches?.('.courierCode')&&['ArrowUp','ArrowDown','Enter'].includes(e.key)){e.preventDefault();const inputs=[...m.querySelectorAll('.courierCode')],next=inputs[inputs.indexOf(t)+(e.key==='ArrowUp'?-1:1)];if(next){next.focus();next.select();}return;}if(e.key==='Tab'){const f=[...m.querySelectorAll('button,input,select,textarea,summary,[tabindex="0"]')].filter(x=>!x.disabled&&x.getClientRects().length);if(f.length&&(!inside||(!e.shiftKey&&t===f.at(-1))||(e.shiftKey&&t===f[0]))){e.preventDefault();(e.shiftKey?f.at(-1):f[0]).focus();}return;}if(inside&&t.matches?.('input,select,textarea,button,summary'))return;if(['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(e.key)){e.preventDefault();const b=m.querySelector('.mb');if(e.key==='Home')b.scrollTop=0;else if(e.key==='End')b.scrollTop=b.scrollHeight;else b.scrollBy({top:(['ArrowUp','PageUp'].includes(e.key)?-1:1)*(e.key.startsWith('Arrow')?65:b.clientHeight*.8)});}else if(!inside)e.preventDefault();}
+function courierKeys(e){if(!$('courierSenderPopup')?.hidden){e.stopImmediatePropagation();if(e.key==='Escape'){e.preventDefault();courierSenderClose();}if(e.key==='Tab'){const f=[...$('courierSenderPopup').querySelectorAll('textarea,button')].filter(x=>!x.disabled);if((e.shiftKey&&e.target===f[0])||(!e.shiftKey&&e.target===f.at(-1))){e.preventDefault();(e.shiftKey?f.at(-1):f[0]).focus();}}return;}const m=$('courierModal');if(!m?.classList.contains('show'))return;const keys=['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','PageUp','PageDown','Home','End','Tab','Enter',' '];if(!keys.includes(e.key))return;const t=e.target,inside=m.contains(t);e.stopImmediatePropagation();if(inside&&t.matches?.('.courierCode')&&['ArrowUp','ArrowDown','Enter'].includes(e.key)){e.preventDefault();const inputs=[...m.querySelectorAll('.courierCode')],next=inputs[inputs.indexOf(t)+(e.key==='ArrowUp'?-1:1)];if(next){next.focus();next.select();}return;}if(e.key==='Tab'){const f=[...m.querySelectorAll('button,input,select,textarea,summary,[tabindex="0"]')].filter(x=>!x.disabled&&x.getClientRects().length);if(f.length&&(!inside||(!e.shiftKey&&t===f.at(-1))||(e.shiftKey&&t===f[0]))){e.preventDefault();(e.shiftKey?f.at(-1):f[0]).focus();}return;}if(inside&&t.matches?.('input,select,textarea,button,summary'))return;if(['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(e.key)){e.preventDefault();const b=m.querySelector('.mb');if(e.key==='Home')b.scrollTop=0;else if(e.key==='End')b.scrollTop=b.scrollHeight;else b.scrollBy({top:(['ArrowUp','PageUp'].includes(e.key)?-1:1)*(e.key.startsWith('Arrow')?65:b.clientHeight*.8)});}else if(!inside)e.preventDefault();}
 window.addEventListener('keydown',courierKeys,true);
-function courierName(v){return ckey(v).replace(/^\d+\s*[-.:]?\s*/, '').replace(/\([^)]*\)/g,' ').replace(/\br\s*\/\s*l\b/g,'roadline').replace(/\broad\s*lines?\b/g,'roadline').replace(/\broadlines\b/g,'roadline').replace(/\btransport(?:ation)?\b/g,'tpt').replace(/\blogistics\b/g,'logistic').replace(/[^a-z0-9]+/g,' ').trim();}
+function courierMatchName(v){return ckey(v).replace(/^\d+\s*[-.:]?\s*/, '').replace(/\([^)]*\)/g,' ').replace(/\br\s*\/\s*l\b/g,'roadline').replace(/\broad\s*lines?\b/g,'roadline').replace(/\broadlines\b/g,'roadline').replace(/\btransport(?:ation)?\b/g,'tpt').replace(/\blogistics\b/g,'logistic').replace(/[^a-z0-9]+/g,' ').trim();}
 function courierSuggest(name,city,code){
- const n=courierName(name), pool=courierParties().filter(p=>!city||ckey(p.city)===ckey(city));
+ const n=courierMatchName(name), pool=courierParties().filter(p=>!city||ckey(p.city)===ckey(city));
  if(code){const choices=pool.filter(p=>ckey(p.party_code)===ckey(code));return {code,choices,p:choices.length===1?choices[0]:null,codeError:choices.length>1?'Choose branch':'Code not found'};}
  if(!n)return {};
- const scored=pool.map(p=>{const a=courierName(p.name),b=courierName(p.name+' '+(p.city||''));const score=[a,b].reduce((best,x)=>{if(!x)return best;if(x===n)return 100;const nt=n.split(' '),xt=x.split(' ');const common=nt.filter(t=>xt.includes(t)).length;return Math.max(best,common>=2?80*common/Math.max(nt.length,xt.length):0);},0);return {p,score};}).sort((a,b)=>b.score-a.score);
+ const scored=pool.map(p=>{const a=courierMatchName(p.name),b=courierMatchName(p.name+' '+(p.city||''));const score=[a,b].reduce((best,x)=>{if(!x)return best;if(x===n)return 100;const nt=n.split(' '),xt=x.split(' ');const common=nt.filter(t=>xt.includes(t)).length;return Math.max(best,common>=2?80*common/Math.max(nt.length,xt.length):0);},0);return {p,score};}).sort((a,b)=>b.score-a.score);
  const top=scored[0];if(!top||top.score<65)return {};
  const close=scored.filter(x=>x.score>=top.score-8);if(close.length!==1)return {codeError:'Multiple name matches — enter code'};
  return {p:top.p,code:top.p.party_code,suggested:true};
@@ -974,8 +998,8 @@ function courierSuggest(name,city,code){
 async function courierImport(){try{courierPreview=[];$('courierImportRows').innerHTML='';$('courierImportSave').disabled=true;const f=$('courierFile').files[0];if(!f||!window.XLSX)throw Error('Select Excel file; Excel reader must be available');const w=XLSX.read(await f.arrayBuffer(),{type:'array'});const sheet=w.SheetNames.find(n=>ckey(n)==='sheet2')||w.SheetNames[0];const rows=XLSX.utils.sheet_to_json(w.Sheets[sheet],{defval:'',raw:false});courierPreview=rows.map((r,i)=>{const m=Object.fromEntries(Object.entries(r).map(([k,v])=>[ckey(k).replace(/[^a-z]/g,''),clean(v)]));const code=m.partycode||m.code,city=m.city||m.branch,name=m.transporter||m.transportername||m.partyname||'';const match=courierSuggest(name,city,code);return {row:i+2,name,...match,address:[m.address,m.pincode].filter(Boolean).join(', '),phone:m.contacts||m.contact||m.mobile||m.phone||''};}).filter(r=>r.name||r.address||r.phone);if(!courierPreview.length)throw Error('No address rows found');courierImportRender();}catch(e){$('courierImportSave').disabled=true;courierMessage(e.message);}}
 async function courierImportSave(){try{const rows=courierPreview.filter(r=>!r.reason).map(r=>({party_id:r.p.id,address:r.address,phone:r.phone,updated_at:new Date().toISOString()}));if(!rows.length||!confirm('Save '+rows.length+' matched addresses, including replacements?'))return;const r=await S.from('pod_courier_addresses').upsert(rows).select();if(r.error||r.data?.length!==rows.length)throw r.error||Error('Import not confirmed');courierPreview=courierPreview.filter(r=>r.reason);await courierReload();courierImportRender();courierMessage('Saved '+rows.length+' addresses. '+courierPreview.length+' rows still pending.');}catch(e){courierMessage(e.message);}}
 async function courierSave(){if(courierBusy)return;courierBusy=true;$('courierSave').disabled=true;try{const p=courierParties().find(p=>p.id===$('courierParty').value),a=courierAddresses.find(a=>a.party_id===p?.id),sender=clean($('courierSender').value);if(!p||!a||!sender||!$('courierDate').value)throw Error('Save recipient address and enter sender address/date first');if(clean($('courierAddress').value)!==a.address||clean($('courierPhone').value)!==clean(a.phone))throw Error('Save address changes first');const items=[...document.querySelectorAll('.courierPick:checked')].map(e=>{const t=trips.find(t=>t.id===e.value),n=Number(document.querySelector(`[data-count="${e.value}"]`).value);if(!Number.isInteger(n)||n<1)throw Error('Invalid physical POD count');return {trip_id:t.id,vehicle:tripTruck(t)?.truck_number||'',origin:t.from_location||'',destination:t.to_location||'',program_date:dateOnly(t.program_date),pod_count:n};});if(!items.length||items.some(i=>!i.vehicle))throw Error('Select valid POD trips');if(!confirm('Confirm physical dispatch of '+items.reduce((n,i)=>n+i.pod_count,0)+' PODs?'))return;const r=await S.rpc('save_pod_courier_dispatch',{p_header:{party_id:p.id,recipient:p.name,address:a.address,phone:a.phone,sender,courier:clean($('courierCompany').value),docket:clean($('courierDocket').value),dispatch_date:$('courierDate').value},p_items:items});if(r.error||!r.data)throw r.error||Error('Dispatch not confirmed');await courierReload();courierMessage('Dispatch saved. Use Reprint for receipt and label.');}catch(e){courierMessage(e.message);}finally{courierBusy=false;$('courierSave').disabled=false;}}
-function courierPrint(id){const h=courierHistory.find(x=>x.id===id),items=courierItems.filter(x=>x.dispatch_id===id);if(!h||!items.length)return;const w=window.open('','_blank');if(!w){courierMessage('Allow print popup');return;}w.document.write(`<html><head><title>POD Dispatch</title><style>body{font:13px Arial;color:#111;margin:24px}h2,h3{text-align:center}table{border-collapse:collapse;width:100%}td,th{border:1px solid #444;padding:7px;text-align:left}.label{border:2px solid #111;padding:20px;margin-top:30px;break-inside:avoid;white-space:pre-wrap} @media print{button{display:none}}</style></head><body><button onclick="window.print()">Print</button><h2>EKTA TRANSPORT</h2><h3>POD DISPATCH RECEIPT</h3><p>Ref: ${esc(h.id)} | Date: ${esc(h.dispatch_date)}</p><p>To: ${esc(h.recipient)} | Courier: ${esc(h.courier||'—')} | Docket: ${esc(h.docket||'—')}</p><table><tr><th>Sr.</th><th>Vehicle</th><th>From</th><th>To</th><th>Program Date</th><th>PODs</th></tr>${items.map((i,n)=>`<tr><td>${n+1}</td><td>${esc(i.vehicle)}</td><td>${esc(i.origin)}</td><td>${esc(i.destination)}</td><td>${esc(i.program_date)}</td><td>${i.pod_count}</td></tr>`).join('')}</table><p>Total PODs: ${items.reduce((n,i)=>n+i.pod_count,0)}</p><p>Prepared by: ____________ &nbsp; Received by: ____________</p><div class="label"><b>TO: ${esc(h.recipient)}</b>\n${esc(h.address)}\nMobile: ${esc(h.phone||'—')}\n<hr><b>FROM: EKTA TRANSPORT</b>\n${esc(h.sender)}\n<hr>Ref: ${esc(h.id)}</div></body></html>`);w.document.close();w.focus();}
-window.EktaCourier={open:courierOpen,render:courierRender,addressSave:courierAddressSave,importPreview:courierImport,code:courierCode,match:courierMatch,importSave:courierImportSave,save:courierSave,print:courierPrint};
+function courierPrint(id){const h=courierHistory.find(x=>x.id===id),items=courierItems.filter(x=>x.dispatch_id===id);if(!h||!items.length)return;const w=window.open('','_blank');if(!w){courierMessage('Allow print popup');return;}w.document.write(`<html><head><title>POD Dispatch</title><style>body{font:13px Arial;color:#111;margin:24px}h2,h3{text-align:center}table{border-collapse:collapse;width:100%}td,th{border:1px solid #444;padding:7px;text-align:left}.label{box-sizing:border-box;width:100mm;max-width:100%;border:1.5px solid #111;padding:4mm;margin-top:8mm;break-inside:avoid;page-break-inside:avoid;white-space:pre-line;overflow-wrap:anywhere;word-break:normal;font:12px/1.4 Arial,sans-serif;text-align:left}.label hr{border:0;border-top:1px solid #999;margin:2mm 0} @media print{button{display:none}}</style></head><body><button onclick="window.print()">Print</button><h2>EKTA TRANSPORT</h2><h3>POD DISPATCH RECEIPT</h3><p>Ref: ${esc(h.id)} | Date: ${esc(h.dispatch_date)}</p><p>To: ${esc(h.recipient)} | Courier: ${esc(h.courier||'—')} | Docket: ${esc(h.docket||'—')}</p><table><tr><th>Sr.</th><th>Vehicle</th><th>From</th><th>To</th><th>Program Date</th><th>PODs</th></tr>${items.map((i,n)=>`<tr><td>${n+1}</td><td>${esc(i.vehicle)}</td><td>${esc(i.origin)}</td><td>${esc(i.destination)}</td><td>${esc(i.program_date)}</td><td>${i.pod_count}</td></tr>`).join('')}</table><p>Total PODs: ${items.reduce((n,i)=>n+i.pod_count,0)}</p><p>Prepared by: ____________ &nbsp; Received by: ____________</p><div class="label"><b>TO: ${esc(h.recipient)}</b>\n${esc(h.address)}\nMobile: ${esc(h.phone||'—')}\n<hr><b>FROM: EKTA TRANSPORT</b>\n${esc(h.sender)}\n<hr>Ref: ${esc(h.id)}</div></body></html>`);w.document.close();w.focus();}
+window.EktaCourier={senderOpen:courierSenderOpen,senderClose:courierSenderClose,senderSave:courierSenderSave,open:courierOpen,render:courierRender,addressSave:courierAddressSave,importPreview:courierImport,code:courierCode,match:courierMatch,importSave:courierImportSave,save:courierSave,print:courierPrint};
 
 init();
 })();
