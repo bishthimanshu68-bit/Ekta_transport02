@@ -339,6 +339,7 @@ function render(){
 
 
  $("podNMissing").textContent=all.filter(t=>physicalStatus(t)==="MISSING").length;
+ $("podNDirect").textContent=all.filter(t=>physicalStatus(t)==="DIRECT").length;
  $("podNVerified").textContent=all.filter(t=>physicalStatus(t)==="VERIFIED").length;
  $("podDateText").textContent=from||to?`Loading Date: ${from?fmt(from):"Any"} — ${to?fmt(to):"Any"}`:"All PODs";
  $("podCountText").textContent=`${list.length} record(s)`;
