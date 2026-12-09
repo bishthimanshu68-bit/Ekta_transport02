@@ -338,6 +338,7 @@ function render(){
  $("podNReceived").textContent=all.filter(t=>physicalStatus(t)==="RECEIVED").length;
 
 
+ $("podNMissing").textContent=all.filter(t=>physicalStatus(t)==="MISSING").length;
  $("podNVerified").textContent=all.filter(t=>physicalStatus(t)==="VERIFIED").length;
  $("podDateText").textContent=from||to?`Loading Date: ${from?fmt(from):"Any"} — ${to?fmt(to):"Any"}`:"All PODs";
  $("podCountText").textContent=`${list.length} record(s)`;
@@ -372,7 +373,7 @@ function render(){
     <td>${editInput("podEditUnloadingCharge","number",unloadingCharge(t),'min="0" step="0.01"')}</td>
     <td>${editInput("podEditOther","number",num(t.other_charge??getNote(t.notes,"OTHER_CHARGE")),'min="0" step="0.01"')}</td>
     <td>${editInput("podEditNGT","number",ngtAmount(t),'min="0" step="0.01"')}</td>
-    <td>${badge(physicalStatus(t))}</td>
+    <td>${badge(physicalStatus(t))}${physicalStatus(t)==="MISSING"?`<span class="pod-missing-detail">${esc(quickRemark(t))}${getNote(t.notes,"POD_PHYSICAL_STATUS_AT")?"<br>"+esc(fmtDT(getNote(t.notes,"POD_PHYSICAL_STATUS_AT"))):""}</span>`:""}</td>
     <td>${podActionsCell(t)}</td>
     <td>${editInput("podEditPODReceivedDate","date",dateOnly(podReceivedDate(t)))}</td>
     <td>${editInput("podEditLRNumber","text",displayLRNumber(t))}</td>
@@ -407,7 +408,7 @@ function render(){
    <td class="pod-money">₹${unloadingCharge(t).toFixed(2)}</td>
    <td class="pod-money">₹${num(t.other_charge??getNote(t.notes,"OTHER_CHARGE")).toFixed(2)}</td>
    <td class="pod-money">₹${ngtAmount(t).toFixed(2)}</td>
-   <td>${badge(physicalStatus(t))}</td>
+   <td>${badge(physicalStatus(t))}${physicalStatus(t)==="MISSING"?`<span class="pod-missing-detail">${esc(quickRemark(t))}${getNote(t.notes,"POD_PHYSICAL_STATUS_AT")?"<br>"+esc(fmtDT(getNote(t.notes,"POD_PHYSICAL_STATUS_AT"))):""}</span>`:""}</td>
    <td>${podActionsCell(t)}</td>
    <td>${esc(fmt(podReceivedDate(t)))}</td>
    <td>${worksheetLRNumbers(t).map(v=>`<div style="white-space:nowrap">${esc(v)}</div>`).join('')||"—"}</td>
