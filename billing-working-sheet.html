@@ -1,19 +1,28 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ekta Transport — Billing Working Sheet</title><script src="https://cdn.tailwindcss.com"></script><style>html,body{margin:0;min-height:100%;background:#f8fafc;color:#1e293b}#ektaLedgerPage{position:relative!important;min-height:100vh}#ektaInvoiceWorkspace{position:fixed!important}#ledgerTripRows td,#ledgerTripHead th{vertical-align:top}
-/* Minimal company-only working sheet; preserve IDs for the existing ledger renderer. */
-#ektaLedgerPage > div > div:first-child,
-#ledgerBillingTab, #ledgerTransporterTab, #ledgerSearchWrap,
-#ledgerBillingCards, #ledgerBackToSummary, #ledgerMessage,
-#ledgerBillingUnitChooser, #ledgerBillingStatementHint,
-#ledgerPartySummary {display:none!important}
-#ektaLedgerPage .flex.flex-wrap.items-center.gap-2:has(> #ledgerBillingTab){display:none!important}
-#ektaLedgerPage > div{max-width:none!important;padding:12px 16px!important}
-#ledgerPartyHeading{font-size:16px;font-weight:800}
-#ledgerStatementSearchWrap{margin-top:12px}
-#ledgerTripHead th{position:sticky;top:0;background:#f1f5f9;z-index:1}
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ekta Transport — Billing Working Sheet</title><script src="https://cdn.tailwindcss.com"></script><style>html,body{margin:0;background:#eef3f8;color:#1e293b;font-family:Segoe UI,Arial,sans-serif}*{box-sizing:border-box}
+#ektaLedgerPage{position:relative!important;height:100dvh;overflow:hidden!important;padding:6px}
+#ektaLedgerPage>div{height:100%;width:100%;max-width:none!important;padding:0!important;display:flex;flex-direction:column}
+#ektaLedgerPage>div>div:first-child,#ledgerBillingTab,#ledgerTransporterTab,#ledgerSearchWrap,#ledgerBillingCards,#ledgerBackToSummary,#ledgerMessage,#ledgerBillingUnitChooser,#ledgerBillingStatementHint,#ledgerPartySummary,#ledgerOpeningPanel,#ektaLedgerPage .flex:has(> #ledgerBillingTab){display:none!important}
+#billingMain{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;gap:5px;padding:0!important;overflow:hidden;background:white;border:1px solid #d5e0ec;border-radius:7px;margin:0!important}
+#billingMain>*{margin:0!important}
+#billingHeader{display:grid!important;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:16px;padding:8px 12px;background:#173653;color:white;min-height:50px;flex:none}
+.billingTitle{min-width:0;text-align:left;justify-self:stretch;display:block!important}
+#ledgerPartyHeading{font-size:15px;font-weight:750;line-height:1.3;text-align:left;overflow-wrap:anywhere;color:white}
+#billingBranch{font-size:12px;color:#d3e3f0;line-height:1.3}
+#billingActions{display:flex;align-items:center;justify-content:flex-end;gap:9px;white-space:nowrap}
+#ledgerSelection{font-size:12px;color:#dbeafe!important}#billingActions button{font-size:13px;padding:7px 11px;border-radius:5px;font-weight:650;cursor:pointer}#billingBackButton{background:white;color:#173653;margin-left:8px;border:1px solid #cbd5e1}
+#ledgerStatementSearchWrap{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:5px 8px;background:#f3f7fb;flex:none}
+#ledgerStatementSearchWrap input:not([type=hidden]){height:32px;border:1px solid #cbd8e6;border-radius:4px;padding:4px 8px;font-size:13px;background:white;min-width:0}
+#billingVehicle{width:150px}#billingLR{width:160px}#billingConsignee{flex:1 1 200px;max-width:420px}#ledgerStatementSearchWrap label{display:flex;align-items:center;gap:5px;font-size:12px;white-space:nowrap}#ledgerStatementSearchWrap input[type=date]{width:135px}#billingClear{height:32px;padding:4px 12px;border:1px solid #cbd8e6;border-radius:4px;background:white;font-size:12px;font-weight:700}#ledgerStatementCount{margin-left:auto;font-size:12px;font-weight:700;white-space:nowrap}
+#billingScroll{flex:1 1 0;min-height:0;min-width:0;overflow:auto!important;outline:none;scrollbar-color:#91a6ba #edf2f7;scrollbar-gutter:stable;border:1px solid #d5e0ec;border-radius:4px;margin:0 5px 5px!important}
+#billingScroll table{width:max-content!important;min-width:100%;table-layout:auto;border-collapse:separate;border-spacing:0;font-size:13px;line-height:1.3}
+#ledgerTripHead th{position:sticky;top:0;z-index:4;background:#173653!important;color:white!important;padding:8px 7px!important;white-space:nowrap;text-align:left;border-right:1px solid #38536c}
+#ledgerTripRows td{padding:5px 7px!important;height:38px;vertical-align:middle!important;white-space:nowrap;border-bottom:1px solid #e0e8f0;border-right:1px solid #e0e8f0}
+#ledgerTripRows tr:nth-child(even){background:#f3f7fb}#ledgerTripRows tr:hover{background:#eaf3ff}#ledgerTripRows td:nth-child(4){font-weight:750;color:#174e80}#ledgerTripRows td:nth-child(11){min-width:270px;width:300px}#ledgerTripRows td:nth-child(11) input{width:100%;min-width:0!important;font-size:13px;height:28px;padding:3px 6px!important;border:1px solid #d5e0ec;border-radius:4px;background:white}#ledgerTripRows td:nth-child(17){font-weight:700}#ledgerTripRows input[type=checkbox]{accent-color:#1768b4}#ledgerTripHead th:first-child,#ledgerTripRows td:first-child{min-width:54px;text-align:center;padding:6px!important}#billingScroll::-webkit-scrollbar{width:13px;height:13px}#billingScroll::-webkit-scrollbar-thumb{background:#91a6ba;border:2px solid #edf2f7;border-radius:7px}#billingScroll::-webkit-scrollbar-track{background:#edf2f7}
+@media(max-width:900px){#billingHeader{grid-template-columns:1fr}#billingActions{flex-wrap:wrap}#billingConsignee{max-width:none}}
 </style><script>window.EKTA_BILLING_STANDALONE=true;try{if(!window.opener||window.opener.closed||window.opener.location.origin!==window.location.origin||!window.opener.supabaseClient)throw Error('Open this sheet from the Ekta Transport Party Ledger tab.');window.supabaseClient=window.opener.supabaseClient;}catch(e){window.addEventListener('DOMContentLoaded',()=>{document.body.innerHTML='<div style="padding:28px;font-family:Arial"><h2>Billing Working Sheet cannot connect</h2><p>'+e.message+'</p><p>Go back to Ekta Transport and click the party category again.</p></div>'});}</script></head><body><section id="ektaLedgerPage" class="hidden fixed inset-0 bg-slate-50 overflow-auto" style="z-index:100600;font-family:Inter,Segoe UI,Arial,sans-serif">
   <div class="max-w-[1900px] mx-auto p-4 space-y-3">
     <div class="flex flex-wrap items-center justify-between gap-3"><div><h2 class="text-xl font-black text-slate-800">EKTA TRANSPORT — PARTY LEDGER</h2><p class="text-xs text-slate-500">Trip-wise freight register · Manual billing rates · Invoice draft preview</p></div><div class="flex gap-2"><button onclick="window.EktaPartyLedger.refresh()" class="px-4 py-2 bg-blue-600 text-white rounded-lg text-xs font-bold">↻ Refresh</button><button onclick="window.EktaPartyLedger.close()" class="px-4 py-2 bg-white border rounded-lg text-xs font-bold">← Parties</button></div></div>
-    <div class="bg-white border rounded-xl p-3 space-y-3">
+    <div id="billingMain" class="bg-white border rounded-xl p-3 space-y-3">
       <div class="flex flex-wrap items-center gap-2">
         <button id="ledgerBillingTab" onclick="window.EktaPartyLedger.setType('Billing Client')" class="px-4 py-2 rounded-lg text-xs font-bold">Billing Parties</button>
         <button id="ledgerTransporterTab" onclick="window.EktaPartyLedger.setType('Transporter')" class="px-4 py-2 rounded-lg text-xs font-bold">Transporters</button>
@@ -29,20 +38,35 @@
         <button onclick="window.EktaPartyLedger.filter('pending')" data-ledger-filter="pending" class="border rounded-xl p-3 text-left"><span class="block text-xs font-bold text-amber-700">Pending for Billing</span><b id="ledgerPendingCount" class="text-2xl">0</b></button>
         <button onclick="window.EktaPartyLedger.filter('billed')" data-ledger-filter="billed" class="border rounded-xl p-3 text-left"><span class="block text-xs font-bold text-violet-700">Billed</span><b id="ledgerBilledCount" class="text-2xl">0</b></button>
       </div>
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div id="ledgerPartyHeading" class="font-bold text-sm">Select a party from search</div>
-        <div class="flex items-center gap-2"><span id="ledgerSelection" class="text-xs text-slate-500">0 selected</span><button onclick="window.EktaPartyLedger.preview()" class="px-3 py-2 bg-green-600 text-white rounded-lg text-xs font-bold">Create / Preview Invoice</button><button onclick="window.EktaInvoice.openHistory()" class="px-3 py-2 bg-indigo-700 text-white rounded-lg text-xs font-bold">Invoice History</button></div>
+      <div id="billingHeader" class="flex flex-wrap items-center justify-between gap-2">
+        <div class="billingTitle"><div id="ledgerPartyHeading" class="font-bold text-sm">Select a party from search</div><div id="billingBranch"></div></div>
+        <div id="billingActions" class="flex items-center gap-2"><span id="ledgerSelection" class="text-xs text-slate-500">0 selected</span><button onclick="window.EktaPartyLedger.preview()" class="px-3 py-2 bg-green-600 text-white rounded-lg text-xs font-bold">Create / Preview Invoice</button><button onclick="window.EktaInvoice.openHistory()" class="px-3 py-2 bg-indigo-700 text-white rounded-lg text-xs font-bold">Invoice History</button><button id="billingBackButton" type="button" onclick="billingBack()">Back →</button></div>
       </div>
       <div id="ledgerBillingUnitChooser" class="hidden rounded-lg border border-amber-200 bg-amber-50 p-3"></div>
       <div id="ledgerBillingStatementHint" class="hidden text-[11px] text-blue-800 bg-blue-50 border border-blue-100 rounded-lg p-2">Plant Name = selected billing unit; Party Name = verified POD consignee. Unverified fields are left blank.</div>
       <div id="ledgerStatementSearchWrap" class="flex flex-wrap items-center gap-3 rounded-lg border bg-slate-50 px-3 py-2">
-        <div class="flex-1 min-w-[240px]"><input id="ledgerStatementSearch" type="search" autocomplete="off" placeholder="Search vehicle no., LR no., date, destination, consignee..." oninput="window.EktaPartyLedger.setStatementSearch(this.value)" class="w-full border rounded-lg px-3 py-2 text-xs outline-none focus:ring-2 focus:ring-blue-200"></div>
+        <input id="ledgerStatementSearch" type="hidden" value="">
+        <input id="billingVehicle" type="search" placeholder="Vehicle No." aria-label="Vehicle number" autocomplete="off">
+        <input id="billingLR" type="search" placeholder="LR No." aria-label="LR number" autocomplete="off">
+        <input id="billingConsignee" type="search" placeholder="Consignee" aria-label="Consignee" autocomplete="off">
+        <label>LR From <input id="billingDateFrom" type="date" aria-label="LR date from"></label>
+        <label>To <input id="billingDateTo" type="date" aria-label="LR date to"></label>
+        <button type="button" id="billingClear">Clear</button>
         <span id="ledgerStatementCount" class="text-xs text-slate-500">0 trips</span>
       </div>
-      <div class="overflow-auto border rounded-lg"><table class="w-full text-xs whitespace-nowrap"><thead id="ledgerTripHead" class="bg-slate-100"></thead><tbody id="ledgerTripRows"></tbody></table></div>
-      <p class="text-[11px] text-slate-500">Billing freight overrides do not modify Tracking. POD View/OCR uses the existing POD module when loaded.</p>
+      <div id="billingScroll" tabindex="0" aria-label="Billing worksheet, use arrow keys to scroll" class="overflow-auto border rounded-lg"><table class="w-full text-xs whitespace-nowrap"><thead id="ledgerTripHead" class="bg-slate-100"></thead><tbody id="ledgerTripRows"></tbody></table></div>
+      
     </div>
   </div>
 </section>
 <section id="ektaInvoiceWorkspace" class="hidden fixed inset-0 overflow-auto bg-slate-100" style="z-index:100700;font-family:Inter,Segoe UI,Arial,sans-serif"><div class="max-w-[1800px] mx-auto p-4 space-y-4"><div class="bg-white rounded-xl border p-4 flex flex-wrap justify-between gap-3"><div><h2 class="font-black text-xl">ETC — Freight Invoice</h2><p id="invoiceHeading" class="text-xs text-slate-500">New Draft Invoice</p></div><div class="flex flex-wrap gap-2"><button onclick="EktaInvoice.historyLoad()" class="border rounded-lg px-3 py-2 text-xs">Refresh History</button><button onclick="EktaInvoice.close()" class="border rounded-lg px-3 py-2 text-xs">← Ledger</button></div></div><div class="bg-white rounded-xl border p-4"><div class="flex flex-wrap gap-2 mb-4"><button id="invoiceSave" onclick="EktaInvoice.save()" class="bg-blue-600 text-white rounded-lg px-4 py-2 text-xs font-bold">Save / Edit Draft</button><button id="invoiceIssue" onclick="EktaInvoice.issue()" class="bg-green-700 text-white rounded-lg px-4 py-2 text-xs font-bold">Issue Invoice</button><button onclick="EktaInvoice.printInvoice()" class="bg-slate-800 text-white rounded-lg px-4 py-2 text-xs font-bold">Preview / Print / Save PDF</button></div><div id="ektaInvoiceEditor"></div><div id="invoiceTotals" class="text-right mt-4 p-3 bg-blue-50 rounded-lg text-xs"></div><p class="text-xs text-amber-700 mt-3">Verify GST applicability, invoice data and party GSTIN before issue. Issued invoices are locked; statutory corrections require appropriate credit/debit note workflow.</p></div><div class="bg-white border rounded-xl p-4"><h3 class="font-bold text-sm mb-2">Invoice History (latest 200)</h3><div class="overflow-x-auto"><table class="w-full text-xs"><thead><tr class="bg-slate-100"><th class="p-2 text-left">Invoice</th><th class="p-2 text-left">Party</th><th class="p-2 text-left">Date</th><th class="p-2 text-left">Total / Status</th><th class="p-2">Action</th></tr></thead><tbody id="invoiceHistoryRows"></tbody></table></div></div></div></section>
-<script src="party-ledger.js?v=20261014-billing-new-tab-1"></script><script src="invoice.js"></script></body></html>
+<script src="party-ledger.js?v=20261209-jj-current-rate-6"></script><script src="invoice.js"></script><script>
+const branchObserver=new MutationObserver(()=>{const panel=document.getElementById('ledgerOpeningPanel'),out=document.getElementById('billingBranch');const lines=panel?Array.from(panel.querySelectorAll('div')):[];const cities=[...new Set(lines.map(el=>el.textContent.split(' · ')[2]?.trim()).filter(Boolean))];const label=cities.length?'Branch: '+cities.join(' / '):'';if(out.textContent!==label)out.textContent=label;});branchObserver.observe(document.getElementById('billingHeader'),{childList:true,subtree:true,characterData:true});
+const billingFilterIds=['billingVehicle','billingLR','billingConsignee','billingDateFrom','billingDateTo'];
+function applyBillingFilters(){const a=document.getElementById('billingDateFrom'),b=document.getElementById('billingDateTo');b.min=a.value;b.setCustomValidity(a.value&&b.value&&a.value>b.value?'To date must not precede From date':'');window.EktaPartyLedger.setStatementSearch('');}
+for(const id of billingFilterIds)document.getElementById(id).addEventListener('input',applyBillingFilters);
+document.getElementById('billingClear').addEventListener('click',()=>{for(const id of billingFilterIds)document.getElementById(id).value='';applyBillingFilters();});
+function billingBack(){if(window.opener&&!window.opener.closed){window.opener.focus();window.close();}else if(history.length>1){history.back();}else{location.href='owner-dashboard.html';}}
+function billingMove(x,y){const el=document.getElementById('billingScroll');el.scrollBy(x*220,y*100);el.focus({preventScroll:true});}
+document.addEventListener('keydown',function(e){const el=document.getElementById('billingScroll');if(!el||!el.getClientRects().length||e.defaultPrevented||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey)return;if(e.target.closest('input,textarea,select,button,[contenteditable=true]'))return;const inv=document.getElementById('ektaInvoiceWorkspace');if(inv&&!inv.classList.contains('hidden'))return;const delta={ArrowLeft:[-80,0],ArrowRight:[80,0],ArrowUp:[0,-40],ArrowDown:[0,40],PageUp:[0,-el.clientHeight],PageDown:[0,el.clientHeight]}[e.key];if(delta){e.preventDefault();el.scrollBy(...delta);}});
+</script></body></html>

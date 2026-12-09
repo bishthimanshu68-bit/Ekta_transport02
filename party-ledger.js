@@ -10,7 +10,35 @@ const money=v=>'₹'+Number(v||0).toLocaleString('en-IN',{minimumFractionDigits:
 const note=(s,k)=>String(s||'').match(new RegExp('\\[TRACKING:'+k+'=([^\\]]+)\\]','i'))?.[1]||'';
 const validTrip=t=>!!(t.loading_date||t.lr_date||note(t.notes,'LOADING_DATE'))&&norm(t.trip_status)!=='cancelled';
 const ready=t=>['received','verified'].includes(norm(note(t.notes,'POD_STATUS')))&&norm(note(t.notes,'POD_SENT'))==='yes';
-const rate=t=>Object.prototype.hasOwnProperty.call(overrides,t.id)?Number(overrides[t.id].freight_amount):Number(t.freight_amount??t.revenue??0);
+let billingRateMaster=[], billingInvoiceCheckOK=false, billingRateError="";
+const routeKey=v=>norm(v).replace(/\s+/g,' ');
+function automaticBillingRate(t){
+ if(!billingInvoiceCheckOK||!rateTableReady||invoiceTripIds.has(String(t.id))||!validTrip(t))return 0;
+ const p=parties.find(x=>String(x.id)===String(t.party_id));
+ if(!p||workingParty(p)||norm(p.party_type)!=='billing client')return 0;
+ const isHaier=/haier/i.test(p.name||'');
+ const isLG=/\bLG\b|LX\s*PANTOS/i.test(p.name||'');
+ const jjSaharanpur=/\bJ\s*\.?\s*J\s*\.?\s*ENTERPRISE/i.test(p.name||'')&&(routeKey(p.city)==='saharanpur'||/__UNIT__SAHARANPUR$/i.test(p.party_code||''));
+ const origin=v=>{const k=routeKey(v);return jjSaharanpur&&['deoband','dbd','saharanpur'].includes(k)?'saharanpur':k;};
+ const destination=v=>{const k=routeKey(v);if(!jjSaharanpur)return k;if(['kolkata','howrah','hoogly','hooghly'].includes(k))return 'kolkata';if(['nasik','nashik'].includes(k))return 'nashik';return k;};
+ const from=origin(t.loading_point||t.from_location),to=destination(t.destination||t.to_location);
+ const date=ledgerDate(t.loading_date)||ledgerDate(t.lr_date)||ledgerDate(note(t.notes,'LOADING_DATE'));
+ if(!from||!to||!date)return 0;
+ let book='standard';
+ if(/haier/i.test(p.name||'')){
+  const route=haierVerified[String(t.id)]||haierRoute(t);
+  if(!['haier','other'].includes(route))return 0;
+  book=route==='haier'?'haier_to_haier':'haier_to_other';
+ }
+ const candidates=billingRateMaster.filter(r=>String(r.party_id)===String(t.party_id)&&origin(r.from_location)===from&&destination(r.destination)===to&&(!r.status||norm(r.status)==='active')&&norm(r.rate_type||'STANDARD')===book&&(jjSaharanpur||((!r.effective_from||String(r.effective_from).slice(0,10)<=date)&&(!r.effective_to||String(r.effective_to).slice(0,10)>=date)))&&Number(r.rate)>0);
+ const category=r=>norm(r.vehicle_category).replace(/\s+/g,'');
+ const sized=candidates.filter(r=>/^(?:34ft(?:sxl(?:-n)?|hq(?:-8\.5t)?)?|34feet|34foot|34)$/.test(category(r)));
+ const eligible=(isHaier||isLG)?(sized.length?sized:candidates.filter(r=>['','rate','newrate'].includes(category(r)))):candidates;
+ const latest=eligible.reduce((d,r)=>String(r.effective_from||'')>d?String(r.effective_from||''):d,'');
+ const amounts=[...new Set(eligible.filter(r=>String(r.effective_from||'')===latest).map(r=>Number(r.rate)))];
+ return amounts.length===1?amounts[0]:0;
+}
+const rate=t=>{if(Object.prototype.hasOwnProperty.call(overrides,t.id)&&Number(overrides[t.id].freight_amount)!==0)return Number(overrides[t.id].freight_amount);const existing=Number(t.freight_amount||t.revenue||0);return Number.isFinite(existing)&&existing!==0?existing:automaticBillingRate(t);};
 const partyLabel=p=>[p.party_code,p.name,p.city].filter(Boolean).join(' · ');
  // Read existing tracking dates only; no writes or changes to detention policy.
  const ledgerDate=v=>{const s=String(v??'').trim();return /^\d{4}-\d{2}-\d{2}/.test(s)?s.slice(0,10):'';};
@@ -20,16 +48,22 @@ const partyLabel=p=>[p.party_code,p.name,p.city].filter(Boolean).join(' · ');
 
 // Verified OCR fields are stored per POD; never infer an LR or quantity.
  function savedPODRows(t){
-  const rows=[];
+  const rows=[], groups=new Map();
+  const fields={'LR Number':'LR_NUMBER','LR Date':'LR_DATE','Consignee / Address':'CONSIGNEE','Consignor / Address':'CONSIGNOR','Quantity':'QTY','Vehicle Size':'VEHICLE_TYPE'};
   for(let slot=1;slot<=100;slot++){
-   const raw=note(t.notes,`POD_OCR_${slot}`);
-   if(!raw)continue;
-   try{
-    const data=JSON.parse(decodeURIComponent(raw));
-    if(data&&typeof data==='object'&&!Array.isArray(data))rows.push(data);
-   }catch(e){console.warn('[EKTA LEDGER] Invalid saved POD OCR',slot,t.id,e);}
+   const raw=note(t.notes,`POD_OCR_${slot}`); let d={};
+   if(raw)try{d=JSON.parse(decodeURIComponent(raw))||{};}catch(e){console.warn('[EKTA LEDGER] Invalid saved POD OCR',slot,t.id);}
+   for(const [label,key] of Object.entries(fields)){const v=note(t.notes,`POD_${key}_DOC_${slot}`);if(v)d[label]=v;}
+   if(!Object.values(d).some(Boolean))continue;
+   const path=note(t.notes,slot===1?'POD_DOC_PATH':`POD_DOC_PATH_${slot}`);
+   const lr=String(d['LR Number']||'').trim().toUpperCase();
+   const key=lr?'lr:'+lr:path.match(/\/(pod_[^/]+?)-page_\d+-/)?.[1]||`slot-${slot}`;
+   if(!groups.has(key))groups.set(key,d);else{const old=groups.get(key);for(const [k,v] of Object.entries(d))if(!old[k]&&v)old[k]=v;}
   }
-  return rows;
+  rows.push(...groups.values());
+  if(!rows.length)rows.push({});
+  if(rows.length===1)for(const [label,key] of Object.entries(fields))if(!rows[0][label])rows[0][label]=note(t.notes,`POD_${key}`);
+  return rows.filter(d=>Object.values(d).some(Boolean));
  }
  // Consignee is a display-only field: keep the original saved OCR text untouched.
  // Prefer the explicit Company(Location) heading, never append its postal address.
@@ -88,9 +122,11 @@ const partyLabel=p=>[p.party_code,p.name,p.city].filter(Boolean).join(' · ');
    ||rest.match(/^\s*\(\s*([A-Za-z][A-Za-z .-]{0,50}?)\s*\)/)?.[1]||'';
   return {company:m[1].replace(/\s+/g,' ').trim(),city:city.trim(),raw:part};
  }
+ function savedConsigneeNames(t){
+  return [...new Set(savedPODRows(t).map(d=>String(d['Consignee / Address']||d['Consignee']||d['Consignee Name']||'').trim()).filter(Boolean))];
+ }
  function suggestedConsignee(t){
-  const docs=savedPODRows(t);
-  const names=docs.map(d=>String(d['Consignee / Address']||'')).filter(Boolean);
+  const names=savedConsigneeNames(t);
   if(!names.length)return '';
   const suggestions=names.map(value=>{
    const parsed=extractDeliveryHeading(value);
@@ -118,7 +154,20 @@ const partyLabel=p=>[p.party_code,p.name,p.city].filter(Boolean).join(' · ');
  function podSummary(t){
   const docs=savedPODRows(t);
   const unique=values=>[...new Set(values.map(v=>String(v??'').trim()).filter(Boolean))];
-  const lrs=unique(docs.map(d=>d['LR Number']));
+  // Read the same persisted LR tags as the POD worksheet, not a generated reference.
+  const modern=[];
+  for(let slot=1;slot<=100;slot++){
+   if(!note(t.notes,slot===1?'POD_DOC_PATH':`POD_DOC_PATH_${slot}`))continue;
+   const value=note(t.notes,`POD_LR_NUMBER_DOC_${slot}`);
+   if(value)modern.push(value);
+  }
+  const legacy=note(t.notes,'POD_LR_NUMBER');
+  const party=parties.find(p=>String(p.id)===String(t.party_id));
+  const transporter=norm(party?.party_type)==='transporter';
+  const lrs=transporter
+   ? unique([t.lr_number||modern[0]||legacy||docs.find(d=>d['LR Number'])?.['LR Number']])
+   : unique([...modern,...docs.map(d=>d['LR Number']),...(!modern.length&&!docs.some(d=>d['LR Number'])?[legacy]:[])]);
+  if(!lrs.length&&String(t.lr_number??'').trim())lrs.push(String(t.lr_number).trim());
   const dates=unique(docs.map(d=>d['LR Date']));
   const quantities=docs.map(d=>String(d['Quantity']??'').trim());
   const validQty=quantities.filter(v=>/^\d+(?:\.\d+)?$/.test(v));
@@ -129,7 +178,11 @@ const partyLabel=p=>[p.party_code,p.name,p.city].filter(Boolean).join(' · ');
   const displayLR=()=>lrs.length?lrs.join(' - '):(t.lr_number||'—');
   return {lrs,dates,qty,consignees,sizes,lrDisplay:displayLR()};
  }
- function visible(){return parties.filter(p=>norm(p.party_type)===norm(type)).sort((a,b)=>partyLabel(a).localeCompare(partyLabel(b)));}
+ const direct=p=>norm(p?.party_type)==='billing client'&&p.payment_process==='DIRECT';
+ const ledgerKind=p=>p?.party_type;
+ const workingParty=p=>direct(p)||norm(p?.party_type)==='transporter';
+ const summaryKey=p=>workingParty(p)?'TRANSPORTER:'+String(p.id):summaryCompanyKey(p);
+ function visible(){return parties.filter(p=>norm(ledgerKind(p))===norm(type)).sort((a,b)=>partyLabel(a).localeCompare(partyLabel(b)));}
 function setType(t){type=t;selected=null;selectedTrips.clear();statusFilter='all';summarySelection=null;statementSearch='';if($('ledgerStatementSearch'))$('ledgerStatementSearch').value='';$('ledgerSearch').value='';dropdownOpen=false;render();}
  // Presentation-only summary. Original trip, invoice and POD records remain untouched.
  let ledgerReceipts=[],ledgerReceiptOK=false;
@@ -162,14 +215,47 @@ function setType(t){type=t;selected=null;selectedTrips.clear();statusFilter='all
  function summaryCompanyName(p){return String(p.name||'Unnamed Party').replace(/\s*\([^)]*\)\s*$/,'').trim();}
  // Classification is based on saved POD consignee only, never on the destination city.
  // Missing/ambiguous POD consignee stays in a separate review bucket.
- function haierRoute(t){
-  const verified=haierVerified[String(t.id)];
-  if(verified==='haier'||verified==='other')return verified;
-  const names=savedPODRows(t).map(d=>String(d['Consignee / Address']||d['Consignee']||'').trim()).filter(Boolean);
-  if(!names.length)return 'review';
-  const classified=names.map(n=>/\bHAIER\s+APPLIANCES\b/i.test(n)?'haier':'other');
-  return classified.every(x=>x==='haier')?'haier':classified.every(x=>x==='other')?'other':'review';
+ function haierIdentity(value){
+  const v=String(value||'').trim();
+  if(!v||/^(?:[-—]+|n\/?a|unknown|null|consignor|consignee)$/i.test(v))return null;
+  const heading=v.split(/\b(?:plot|survey|sector|address|road|street|gstin)\b/i)[0];
+  if(/\b(?:haier|hajer|hair)\s+appliances\b/i.test(heading)||/^\s*(?:haier|hajer|hair)\b/i.test(heading))return true;
+  if(/\b(?:haier|hajer|hair)\b/i.test(v)||!/[a-z]{3}/i.test(heading))return null;
+  return false;
  }
+ function routeDocuments(t){
+  const raw=String(t.notes||''),groups=new Map();
+  for(let slot=1;slot<=100;slot++){
+   const path=note(raw,slot===1?'POD_DOC_PATH':`POD_DOC_PATH_${slot}`);
+   const key=path?.match(/\/(pod_[^/]+?)-page_\d+-/)?.[1]||`slot-${slot}`;
+   const a=note(raw,`POD_CONSIGNOR_DOC_${slot}`),b=note(raw,`POD_CONSIGNEE_DOC_${slot}`),legacy=note(raw,`POD_OCR_${slot}`);
+   if(!path&&!a&&!b&&!legacy)continue;
+   let d={};try{if(legacy)d=JSON.parse(decodeURIComponent(legacy))||{};}catch(e){}
+   const pair=[a||d['Consignor / Address']||d['Consignor']||d['Consignor Name']||'',b||d['Consignee / Address']||d['Consignee']||d['Consignee Name']||''];
+   if(!groups.has(key))groups.set(key,[]);
+   if(pair.some(Boolean))groups.get(key).push(pair);
+  }
+  const rows=[...groups.values()].map(pairs=>[0,1].map(i=>{
+   const values=pairs.map(p=>p[i]).filter(Boolean),ids=new Set(values.map(haierIdentity));
+   return ids.size>1?'':values[0]||'';
+  }));
+  const general=[note(raw,'POD_CONSIGNOR'),note(raw,'POD_CONSIGNEE')];
+  if(rows.length===1) return [rows[0].map((v,i)=>v||general[i])];
+  if(!rows.length&&general.some(Boolean))return [general];
+  return rows;
+ }
+ function haierRouteInfo(t){
+  const docs=routeDocuments(t),p=parties.find(x=>String(x.id)===String(t.party_id));
+  let provisional=false;
+  const categories=docs.map(([a,b])=>{
+   let x=haierIdentity(a);const y=haierIdentity(b);
+   if(!String(a||'').trim()&&y!==null&&haierIdentity(p?.name)===true){x=true;provisional=true;}
+   return x===null||y===null?'review':x&&y?'haier':x?'other':y?'return':'review';
+  });
+  const route=categories.length&&categories.every(x=>x===categories[0])?categories[0]:'review';
+  return {route,provisional:route!=='review'&&provisional};
+ }
+ function haierRoute(t){return haierRouteInfo(t).route;}
  // Route confirmation is HAIER-only and does not modify POD OCR or trip data.
  async function confirmHaierRoute(id,route){
   if(!['haier','other'].includes(route))return;
@@ -191,9 +277,9 @@ function setType(t){type=t;selected=null;selectedTrips.clear();statusFilter='all
   finally{haierSaving.delete(String(id));}
  }
  function selectSummary(companyKey,route){
-   if(type==='Transporter'){
+   if(String(companyKey).startsWith('TRANSPORTER:')){
     const id=String(companyKey).startsWith('TRANSPORTER:')?String(companyKey).slice(12):'';
-    if(!id || !parties.some(p=>String(p.id)===id&&norm(p.party_type)==='transporter')){alert('Select a valid Transporter party.');return;}
+    if(!id || !parties.some(p=>String(p.id)===id&&workingParty(p)&&norm(ledgerKind(p))===norm(type))){alert('Select a valid Transporter party.');return;}
     const url=new URL('transporter-working-sheet.html',window.location.href);
     url.searchParams.set('party_id',id);
     const tab=window.open(url.href,'_blank');
@@ -220,25 +306,25 @@ function setType(t){type=t;selected=null;selectedTrips.clear();statusFilter='all
   const allowed=new Set(matching.map(p=>String(p.id)));
   const groups=new Map();
   for(const p of matching){
-   const key=type==='Transporter'?'TRANSPORTER:'+String(p.id):summaryCompanyKey(p);
+   const key=summaryKey(p);
    if(!groups.has(key))groups.set(key,{key,name:summaryCompanyName(p),partyIds:new Set(),trips:[]});
    groups.get(key).partyIds.add(String(p.id));
   }
   for(const t of filteredTrips){
    if(!allowed.has(String(t.party_id)))continue;
    const party=matching.find(p=>String(p.id)===String(t.party_id));
-   if(party)groups.get(type==='Transporter'?'TRANSPORTER:'+String(party.id):summaryCompanyKey(party))?.trips.push(t);
+   if(party)groups.get(summaryKey(party))?.trips.push(t);
   }
   const groupsList=[...groups.values()].filter(g=>g.trips.length||matching.some(p=>g.partyIds.has(String(p.id))&&(Number(p.opening_debit)||Number(p.opening_credit)||ledgerReceipts.some(r=>String(r.party_id)===String(p.id))))).sort((a,b)=>a.name.localeCompare(b.name));
-  const labels=type==='Transporter'?{all:'All Trips',ready:'All Trips',pending:'All Trips',billed:'All Trips'}:{all:'All Trips',ready:'Ready for Billing',pending:'Pending for Billing',billed:'Billed'};
+  const labels=type!=='Billing Client'?{all:'All Trips',ready:'All Trips',pending:'All Trips',billed:'All Trips'}:{all:'All Trips',ready:'Ready for Billing',pending:'Pending for Billing',billed:'Billed'};
   const total=groupsList.reduce((sum,g)=>sum+g.trips.length,0);
   const btn=(g,route,label,count)=>`<button type="button" onclick="window.EktaPartyLedger.selectSummary('${safe(g.key)}','${route}')" class="border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-700 bg-white hover:bg-slate-50 hover:border-blue-300 text-left">${safe(label)} <span class="font-bold ml-2">${count}</span> →</button>`;
   const full=trips.filter(t=>ledgerDate(t.loading_date)&&norm(t.trip_status)!=='cancelled');
-  const rows=groupsList.map(g=>{const ps=matching.filter(p=>g.partyIds.has(String(p.id))), ts=full.filter(t=>g.partyIds.has(String(t.party_id))), rs=ledgerReceipts.filter(r=>g.partyIds.has(String(r.party_id))), freight=ts.reduce((v,t)=>v+(type==='Transporter'?Number(t.freight_amount??t.revenue??0):rate(t)),0), received=rs.reduce((v,r)=>v+Number(r.credit||0),0), opening=ps.reduce((v,p)=>v+Number(p.opening_debit||0)-Number(p.opening_credit||0),0), adjusted=rs.reduce((v,r)=>v+Number(r.opening_balance_allocation||0),0);return {g,ps,ts,rs,freight,received,opening,adjusted};}).sort((a,b)=>String(a.ps[0]?.party_code||'').localeCompare(String(b.ps[0]?.party_code||''),undefined,{numeric:true}));
+  const rows=groupsList.map(g=>{const ps=matching.filter(p=>g.partyIds.has(String(p.id))), ts=full.filter(t=>g.partyIds.has(String(t.party_id))), rs=ledgerReceipts.filter(r=>g.partyIds.has(String(r.party_id))), freight=ts.reduce((v,t)=>v+(workingParty(ps.find(p=>String(p.id)===String(t.party_id)))?Number(t.freight_amount??t.revenue??0):rate(t)),0), received=rs.reduce((v,r)=>v+Number(r.credit||0),0), opening=ps.reduce((v,p)=>v+Number(p.opening_debit||0)-Number(p.opening_credit||0),0), adjusted=rs.reduce((v,r)=>v+Number(r.opening_balance_allocation||0),0);return {g,ps,ts,rs,freight,received,opening,adjusted};}).sort((a,b)=>String(a.ps[0]?.party_code||'').localeCompare(String(b.ps[0]?.party_code||''),undefined,{numeric:true}));
   const fmt=v=>money(Math.abs(v))+(v<0?' Cr':v>0?' Dr':'');
   const sum=k=>rows.reduce((v,r)=>v+r[k],0);
   const card=(label,value)=>`<div class="modern-kpi"><small>${label}</small><strong>${value}</strong></div>`;
-  holder.innerHTML=`<div class="modern-title"><b>Party Ledger · ${safe(type)}</b><span>${rows.length} parties · ${total} trips in selected status</span></div><div class="modern-kpis">${card('Total Freight',money(sum('freight')))}${card('Confirmed Bank Receipts',ledgerReceiptOK?money(sum('received')):'Unavailable')}${card('Net Opening Balance',fmt(sum('opening')))}${card('Remaining Opening',ledgerReceiptOK?fmt(sum('opening')-sum('adjusted')):'Unavailable')}</div><div class="modern-note">Financial totals cover all loaded trips for matching parties, regardless of billing status. Receipts include unallocated amounts. Final outstanding is not calculated until invoice and deduction reconciliation is verified.</div><div class="modern-scroll"><table class="modern-table"><thead><tr>${['Code','Party Name','Branch','Trips','Opening Dr / Cr','Total Freight','Payment Received','Remaining Opening','Working Sheet'].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.map((r,i)=>{const {g,ps,ts}=r;const isHaier=type==='Billing Client'&&/HAIER\s+APPLIANCES/i.test(g.name);const actions=isHaier?['haier','other','review'].map((k,j)=>btn(g,k,['Haier to Haier','Haier to Other','POD Review'][j],g.trips.filter(t=>haierRoute(t)===k).length)).join(' '):btn(g,'all','Open',g.trips.length);return `<tr><td>${safe(displayPartyCode(ps[0]))}</td><td><b>${safe(g.name)}</b></td><td>${safe(displayBranch(ps[0]))}</td><td>${ts.length}</td><td>${fmt(r.opening)}</td><td>${money(r.freight)}</td><td>${ledgerReceiptOK?`<button class="modern-pay" data-pay="${i}">${money(r.received)}</button>`:'Unavailable'}</td><td>${ledgerReceiptOK?fmt(r.opening-r.adjusted):'Unavailable'}</td><td>${actions}</td></tr>`;}).join('')}</tbody></table></div>`;
+  holder.innerHTML=`<div class="modern-title"><b>Party Ledger · ${safe(type)}</b><span>${rows.length} parties · ${total} trips in selected status</span></div><div class="modern-kpis">${card('Total Freight',money(sum('freight')))}${card('Confirmed Bank Receipts',ledgerReceiptOK?money(sum('received')):'Unavailable')}${card('Net Opening Balance',fmt(sum('opening')))}${card('Remaining Opening',ledgerReceiptOK?fmt(sum('opening')-sum('adjusted')):'Unavailable')}</div><div class="modern-note">Financial totals cover all loaded trips for matching parties, regardless of billing status. Receipts include unallocated amounts. Final outstanding is not calculated until invoice and deduction reconciliation is verified.</div><div class="modern-scroll"><table class="modern-table"><thead><tr>${['Code','Party Name','Branch','Trips','Opening Dr / Cr','Total Freight','Payment Received','Remaining Opening','Working Sheet'].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.map((r,i)=>{const {g,ps,ts}=r;const isHaier=type==='Billing Client'&&!ps.some(direct)&&/HAIER\s+APPLIANCES/i.test(g.name);const actions=isHaier?['haier','other','return','review'].map((k,j)=>btn(g,k,['Haier to Haier','Haier to Other','Other to Haier','POD Review'][j],g.trips.filter(t=>haierRoute(t)===k).length)).join(' '):btn(g,'all','Open',g.trips.length);return `<tr><td>${safe(displayPartyCode(ps[0]))}</td><td><b>${safe(g.name)}</b></td><td>${safe(displayBranch(ps[0]))}</td><td>${ts.length}</td><td>${fmt(r.opening)}</td><td>${money(r.freight)}</td><td>${ledgerReceiptOK?`<button class="modern-pay" data-pay="${i}">${money(r.received)}</button>`:'Unavailable'}</td><td>${ledgerReceiptOK?fmt(r.opening-r.adjusted):'Unavailable'}</td><td>${actions}</td></tr>`;}).join('')}</tbody></table></div>`;
   holder.querySelectorAll('[data-pay]').forEach(el=>el.onclick=()=>showLedgerReceipts(rows[Number(el.dataset.pay)]));
 
  }
@@ -256,13 +342,14 @@ function render(){
   if(drop){const options=matching.slice(0,80);drop.innerHTML=options.length?options.map((p,i)=>`<button type="button" data-drop-index="${i}" onclick="window.EktaPartyLedger.select('${safe(p.id)}')" class="w-full text-left px-3 py-2 border-b hover:bg-blue-50 ${i===dropdownIndex?'bg-blue-50':''}"><b class="text-xs">${safe(partyLabel(p))}</b></button>`).join(''):'<p class="p-3 text-xs text-slate-500">No matching party</p>';drop.classList.toggle('hidden',!dropdownOpen);}
   $('ledgerBillingCards')?.classList.toggle('hidden',type!=='Billing Client');
   const billed=t=>invoiceTripIds.has(String(t.id));
-  const isReady=t=>!billed(t)&&ready(t)&&rate(t)>0;
-  const counts={all:list.length,ready:list.filter(isReady).length,pending:list.filter(t=>!billed(t)&&!isReady(t)).length,billed:list.filter(billed).length};
+  const invoiceEligible=t=>!direct(all.find(p=>String(p.id)===String(t.party_id)));
+  const isReady=t=>invoiceEligible(t)&&!billed(t)&&ready(t)&&rate(t)>0;
+  const counts={all:list.length,ready:list.filter(isReady).length,pending:list.filter(t=>invoiceEligible(t)&&!billed(t)&&!isReady(t)).length,billed:list.filter(t=>invoiceEligible(t)&&billed(t)).length};
   for(const [key,id] of Object.entries({all:'ledgerAllCount',ready:'ledgerReadyCount',pending:'ledgerPendingCount',billed:'ledgerBilledCount'}))if($(id))$(id).textContent=counts[key];
   document.querySelectorAll('[data-ledger-filter]').forEach(el=>el.classList.toggle('ring-2',el.dataset.ledgerFilter===statusFilter));
 const p=all.find(x=>String(x.id)===String(selected));
- const activeGroup=summarySelection?[...all].filter(x=>summaryCompanyKey(x)===summarySelection.companyKey):[];
- $('ledgerPartyHeading').textContent=summarySelection?`${summaryCompanyName(activeGroup[0]||{})} · ${summarySelection.route==='haier'?'Haier to Haier':summarySelection.route==='other'?'Haier to Other':summarySelection.route==='review'?'Needs POD Verification':'All Trips'}`:p?`${partyLabel(p)} · Credit ${p.credit_days??0} days`:'All Billing Parties · Select a party to create an invoice';
+ const activeGroup=summarySelection?[...all].filter(x=>!workingParty(x)&&summaryCompanyKey(x)===summarySelection.companyKey):[];
+ $('ledgerPartyHeading').textContent=summarySelection?`${summaryCompanyName(activeGroup[0]||{})} · ${summarySelection.route==='haier'?'Haier to Haier':summarySelection.route==='other'?'Haier to Other':summarySelection.route==='return'?'Other to Haier':summarySelection.route==='review'?'Needs POD Verification':'All Trips'}`:p?`${partyLabel(p)} · Credit ${p.credit_days??0} days`:'All Billing Parties · Select a party to create an invoice';
  let openingPanel=$('ledgerOpeningPanel');
  if(!openingPanel){openingPanel=document.createElement('div');openingPanel.id='ledgerOpeningPanel';openingPanel.className='rounded-lg border border-blue-200 bg-blue-50 p-3 text-xs';$('ledgerPartyHeading').parentElement.after(openingPanel);}
  const openingParties=summarySelection?activeGroup:p?[p]:[];
@@ -275,13 +362,13 @@ const p=all.find(x=>String(x.id)===String(selected));
   if(selected && !groupIds.has(String(selected))){selected=null;selectedTrips.clear();}
  }
   const baseTs=summarySelection?list.filter(t=>activeGroup.some(x=>String(x.id)===String(t.party_id))&&(summarySelection.route==='all'||haierRoute(t)===summarySelection.route)):p?list.filter(t=>String(t.party_id)===String(p.id)):list;
- const statusTs=type!=='Billing Client'||statusFilter==='all'?baseTs:baseTs.filter(t=>statusFilter==='billed'?billed(t):statusFilter==='ready'?isReady(t):!billed(t)&&!isReady(t));
-  const summaryTs=type!=='Billing Client'||statusFilter==='all'?list:list.filter(t=>statusFilter==='billed'?billed(t):statusFilter==='ready'?isReady(t):!billed(t)&&!isReady(t));
+ const statusTs=type!=='Billing Client'||statusFilter==='all'?baseTs:baseTs.filter(t=>invoiceEligible(t)&&(statusFilter==='billed'?billed(t):statusFilter==='ready'?isReady(t):!billed(t)&&!isReady(t)));
+  const summaryTs=type!=='Billing Client'||statusFilter==='all'?list:list.filter(t=>invoiceEligible(t)&&(statusFilter==='billed'?billed(t):statusFilter==='ready'?isReady(t):!billed(t)&&!isReady(t)));
   const summaryMode=!selected&&!summarySelection;
   $('ledgerPartySummary')?.classList.toggle('hidden',!summaryMode);
   $('ledgerDetailArea')?.classList.toggle('hidden',summaryMode);
   if(summaryMode)renderPartySummary(matching,summaryTs);
- const ts=type!=='Billing Client'||!statementSearch.trim()?statusTs:statusTs.filter(t=>{
+ const searched=type!=='Billing Client'||!statementSearch.trim()?statusTs:statusTs.filter(t=>{
    const truck=trucks.find(x=>String(x.id)===String(t.truck_id));
    const dates=[t.lr_date,t.loading_date,t.start_date].filter(Boolean).flatMap(d=>{
      const iso=String(d).slice(0,10),m=iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
@@ -290,6 +377,18 @@ const p=all.find(x=>String(x.id)===String(selected));
    const pod=podSummary(t);const searchParty=parties.find(p=>String(p.id)===String(t.party_id));const fields=[searchParty?.party_code,String(searchParty?.party_code||'').split('__UNIT__')[0],searchParty?.name,searchParty?.city,truck?.truck_number,t.lr_number,pod.lrDisplay,...pod.lrs,...pod.dates,...pod.consignees,t.trip_number,t.loading_point,t.from_location,t.destination,t.to_location,...dates];
    const q=searchText(statementSearch),compact=v=>searchText(v).replace(/ /g,'');
    return matches(statementSearch,fields)||fields.some(v=>compact(v).includes(compact(q)));
+ });
+ const filterValue=id=>String($(id)?.value||'').trim();
+ const vehicle=filterValue('billingVehicle'),lr=filterValue('billingLR'),consignee=filterValue('billingConsignee'),from=filterValue('billingDateFrom'),to=filterValue('billingDateTo');
+ const compactFilter=v=>searchText(v).replace(/ /g,'');
+ const includesFilter=(q,values)=>!q||values.some(v=>compactFilter(v).includes(compactFilter(q)));
+ const isoFilter=v=>{const a=String(v||'').trim();let m=a.match(/^(\d{4})[-./](\d{1,2})[-./](\d{1,2})(?:$|T| )/);if(m)return m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0');m=a.match(/^(\d{1,2})[-./](\d{1,2})[-./](\d{4})$/);return m?m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0'):'';};
+ const ts=type!=='Billing Client'||!(vehicle||lr||consignee||from||to)?searched:searched.filter(t=>{
+   const truck=trucks.find(x=>String(x.id)===String(t.truck_id)),pod=podSummary(t);
+   const override=readConsigneeOverride(t.id);
+   const names=override&&override.trim()?[override]:[suggestedConsignee(t),...savedConsigneeNames(t)];
+   const dates=(pod.dates.length?pod.dates:[t.lr_date]).map(isoFilter).filter(Boolean);
+   return includesFilter(vehicle,[truck?.truck_number])&&includesFilter(lr,[t.lr_number,...pod.lrs])&&includesFilter(consignee,names)&&(!(from||to)||dates.some(d=>(!from||d>=from)&&(!to||d<=to)));
  });
  $('ledgerStatementSearchWrap')?.classList.toggle('hidden',type!=='Billing Client');
  if($('ledgerStatementCount'))$('ledgerStatementCount').textContent=`${ts.length} of ${statusTs.length} trips`;
@@ -302,41 +401,42 @@ const p=all.find(x=>String(x.id)===String(selected));
     const tr=trucks.find(x=>String(x.id)===String(t.truck_id));
     const pod=note(t.notes,'POD_STATUS')||'NOT SENT',r=rate(t),ok=isReady(t);
     const lockedPartyId=selectedTrips.size?String(trips.find(x=>String(x.id)===String(selectedTrips.values().next().value))?.party_id||''):String(selected||'');
-    const canChoose=ok&&!billed(t)&&(!lockedPartyId||String(t.party_id)===lockedPartyId);
+    const canChoose=ok&&!billed(t)&&!(summarySelection&&['haier','other','return','review'].includes(summarySelection.route)&&(haierRouteInfo(t).provisional||haierRoute(t)==='review'))&&(!lockedPartyId||String(t.party_id)===lockedPartyId);
     const select=`<input type="checkbox" ${selectedTrips.has(String(t.id))?'checked':''} ${canChoose?'':'disabled'} onchange="window.EktaPartyLedger.toggle('${safe(t.id)}',this.checked)">`;
     const billingState=billed(t)?'Billed':ok?'Ready for billing':r<=0?'Rate pending':'POD pending';
-    const verificationControls=summarySelection?.route==='review'&&/\bHAIER\s+APPLIANCES\b/i.test(String(parties.find(x=>String(x.id)===String(t.party_id))?.name||''))
-     ?`<div class="mt-2 flex flex-wrap gap-1"><button type="button" class="rounded bg-blue-600 px-2 py-1 text-white text-[11px]" onclick="window.EktaPartyLedger.confirmHaierRoute('${safe(t.id)}','haier')">✓ Haier to Haier</button><button type="button" class="rounded bg-slate-700 px-2 py-1 text-white text-[11px]" onclick="window.EktaPartyLedger.confirmHaierRoute('${safe(t.id)}','other')">✓ Haier to Other</button></div>`:'';
-    if(!billing)return `<tr class="border-t"><td class="p-2">${select}</td><td class="p-2">${safe(t.trip_number)}</td><td class="p-2">${safe(tr?.truck_number||'—')}</td><td class="p-2">${safe(t.lr_number||'—')}</td><td class="p-2">${safe(String(t.loading_date||'').slice(0,10)||'—')}</td><td class="p-2">${safe(t.loading_point||t.from_location||'—')} → ${safe(t.destination||t.to_location||'—')}</td><td class="p-2 text-right">${money(r)} ${billed(t)?'<span class="ml-2 text-slate-500">🔒 Locked</span>':`<button class="ml-2 text-blue-600 underline" onclick="window.EktaPartyLedger.editRate('${safe(t.id)}')">${r>0?'Edit':'Enter Rate'}</button>`}</td><td class="p-2">${safe(pod)}</td><td class="p-2">${billingState}</td></tr>`;
+    const verificationControls=haierRouteInfo(t).provisional?'<div class="mt-2 text-amber-700 text-xs">Verify consignor</div>':summarySelection?.route==='review'?'<div class="mt-2 text-amber-700 text-xs">POD review required</div>':'';
+    if(!billing)return `<tr class="border-t"><td class="p-2">${select}</td><td class="p-2">${safe(t.trip_number)}</td><td class="p-2">${safe(tr?.truck_number||'—')}</td><td class="p-2">${safe(podSummary(t).lrDisplay)}</td><td class="p-2">${safe(String(t.loading_date||'').slice(0,10)||'—')}</td><td class="p-2">${safe(t.loading_point||t.from_location||'—')} → ${safe(t.destination||t.to_location||'—')}</td><td class="p-2 text-right">${money(r)} ${billed(t)?'<span class="ml-2 text-slate-500">🔒 Locked</span>':`<button class="ml-2 text-blue-600 underline" onclick="window.EktaPartyLedger.editRate('${safe(t.id)}')">${r>0?'Edit':'Enter Rate'}</button>`}</td><td class="p-2">${safe(pod)}</td><td class="p-2">${billingState}</td></tr>`;
     // Only values actually present in current trip schema are shown. Consignee and Qty
     // require the verified per-POD record integration, not guessed from destination.
     const val=v=>safe(v==null||v===''?'—':v);
     const details=podSummary(t);
     const tripParty=parties.find(x=>String(x.id)===String(t.party_id));
     const isHaier=/\bHAIER\s+APPLIANCES\b/i.test(String(tripParty?.name||''));
-    const consignees=isHaier?[suggestedConsignee(t)]:details.consignees;
+    const consignees=isHaier?[suggestedConsignee(t)]:savedConsigneeNames(t).map(consigneeDisplay);
     const savedConsignee=readConsigneeOverride(t.id);
-    const consigneeText=savedConsignee!==null?savedConsignee:(consignees.join(' / ')||'');
-    const inlineConsignee=`<input type="text" class="w-full min-w-[260px] bg-transparent border-b border-dashed border-slate-300 focus:border-blue-500 outline-none py-1" value="${safe(consigneeText)}" placeholder="Click and type consignee name" title="Click here; select/delete unwanted address. Saved when you leave this field (this browser only)." onblur="window.EktaPartyLedger.saveConsigneeInline('${safe(t.id)}',this.value)" onkeydown="if(event.key==='Enter'){this.blur()}">`;
+    const consigneeText=savedConsignee!==null&&savedConsignee.trim()!==''?savedConsignee:(consignees.join(' / ')||'');
+    const inlineConsignee=`<input type="text" class="w-full min-w-[260px] bg-transparent border-b border-dashed border-slate-300 focus:border-blue-500 outline-none py-1" value="${safe(consigneeText)}" placeholder="Click and type consignee name" title="Click here; select/delete unwanted address. Saved when you leave this field (this browser only)." onchange="window.EktaPartyLedger.saveConsigneeInline('${safe(t.id)}',this.value)" onkeydown="if(event.key==='Enter'){this.blur()}">`;
     const billingPartyCheck=consignorCheck(t,tripParty);
      const cells=[select,i+1,tripParty?.party_code||'—',tr?.truck_number,details.lrDisplay,details.dates.join(', ')||String(t.lr_date||'').slice(0,10),details.qty,t.loading_point||t.from_location,`<span title="${safe(billingPartyCheck)}">${safe(tripParty?.name||'—')}</span>${billingPartyCheck?` <span title="${safe(billingPartyCheck)}" class="${billingPartyCheck.startsWith('POD Consignor matches')?'text-emerald-700':'text-amber-600'}">${billingPartyCheck.startsWith('POD Consignor matches')?'✓':'⚠'}</span>`:''}`,t.destination||t.to_location,inlineConsignee,details.sizes.join(' / ')||t.vehicle_category||'—',pod,'—',reportingDate(t)||'—',unloadingDate(t)||'—',`${money(r)} ${billed(t)?'<span class="ml-2 text-slate-500" title="Issued invoice — freight locked">🔒 Locked</span>':`<button class="ml-2 text-blue-600 underline" onclick="window.EktaPartyLedger.editRate('${safe(t.id)}')">Edit</button>`}`,unloadingDays(t),billingState+verificationControls,`<button class="text-blue-600 underline mr-2" onclick="window.EktaPartyLedger.podAction('${safe(t.id)}','view')">View POD</button><button class="text-emerald-700 underline" onclick="window.EktaPartyLedger.podAction('${safe(t.id)}','download')">Download</button>`];
     return `<tr class="border-t hover:bg-blue-50/40" title="Trip ${safe(t.trip_number)}">${cells.map((v,j)=>`<td class="p-2 border-r border-slate-100">${j===0||j===8||j===10||j===16||j===18||j===19?v:val(v)}</td>`).join('')}</tr>`;
   }).join(''):`<tr><td colspan="${billing?20:9}" class="p-5 text-center text-slate-500">No loaded trips for this party.</td></tr>`;
-$('ledgerMessage').textContent=`${type==='Billing Client'?'Billing Parties':'Transporters'}: ${all.length} records · ${matching.length} visible${rateTableReady?'':' · ⚠ Run supplied SQL to enable rate saving'}`;
+$('ledgerMessage').textContent=`${type==='Billing Client'?'Billing Parties':'Transporters'}: ${all.length} records · ${matching.length} visible${rateTableReady?'':' · ⚠ Billing rate overrides unavailable'}${billingRateError?' · Rate Master read failed: '+billingRateError:!billingInvoiceCheckOK?' · Automatic rate paused: invoice status unavailable':' · Rate Master: '+billingRateMaster.length+' rates loaded'}`;
  $('ledgerSelection').textContent=`${selectedTrips.size} selected · ${money(ts.filter(t=>selectedTrips.has(String(t.id))).reduce((s,t)=>s+rate(t),0))}`;
 }
-async function refresh(){if(loading)return;loading=true;$('ledgerMessage').textContent='Loading live Supabase records...';try{if(!S()?.from)throw Error('Supabase client unavailable');const [a,b,c,d,e]=await Promise.all([ledgerReadAll(()=>S().from('parties').select('*')).then(data=>({data})),ledgerReadAll(()=>S().from('trips').select('*')).then(data=>({data})),ledgerReadAll(()=>S().from('trucks').select('id,truck_number')).then(data=>({data})),S().from('party_trip_billing_rates').select('trip_id,freight_amount,reason,updated_at'),S().from('party_haier_route_verifications').select('trip_id,route_category')]);for(const r of [a,b,c])if(r.error)throw r.error;parties=a.data||[];trips=b.data||[];trucks=c.data||[];rateTableReady=!d.error;haierVerificationAvailable=!e.error;haierVerified={};if(!e.error)for(const x of e.data||[])if(['haier','other'].includes(x.route_category))haierVerified[String(x.trip_id)]=x.route_category;else console.warn('[HAIER verification] Unknown category',x);if(e.error)console.warn('[HAIER verification] SQL setup or read permission required:',e.error);overrides={};if(!d.error)for(const x of d.data||[])overrides[x.trip_id]=x;
+async function refresh(){if(loading)return;loading=true;billingRateMaster=[];billingInvoiceCheckOK=false;billingRateError='';$('ledgerMessage').textContent='Loading live Supabase records...';try{if(!S()?.from)throw Error('Supabase client unavailable');const [a,b,c,d,e]=await Promise.all([ledgerReadAll(()=>S().from('parties').select('*')).then(data=>({data})),ledgerReadAll(()=>S().from('trips').select('*')).then(data=>({data})),ledgerReadAll(()=>S().from('trucks').select('id,truck_number')).then(data=>({data})),S().from('party_trip_billing_rates').select('trip_id,freight_amount,reason,updated_at'),S().from('party_haier_route_verifications').select('trip_id,route_category')]);for(const r of [a,b,c])if(r.error)throw r.error;parties=a.data||[];trips=b.data||[];trucks=c.data||[];rateTableReady=!d.error;haierVerificationAvailable=!e.error;haierVerified={};if(!e.error)for(const x of e.data||[])if(['haier','other'].includes(x.route_category))haierVerified[String(x.trip_id)]=x.route_category;else console.warn('[HAIER verification] Unknown category',x);if(e.error)console.warn('[HAIER verification] SQL setup or read permission required:',e.error);overrides={};if(!d.error)for(const x of d.data||[])overrides[x.trip_id]=x;
  ledgerReceiptOK=false;ledgerReceipts=[];if(!window.EKTA_BILLING_STANDALONE){try{ledgerReceipts=await ledgerReadAll(()=>S().from('account_transactions').select('id,party_id,credit,transaction_date,bank_name,bank_account_name,reference_number,opening_balance_allocation').eq('posting_status','CONFIRMED').in('category',['PARTY_ADVANCE','PARTY_BALANCE']).gt('credit',0));ledgerReceiptOK=true;}catch(e){console.warn(e);}}
+ try{billingRateMaster=await ledgerReadAll(()=>S().from('party_rate_list').select('*'));}catch(e){billingRateError=e.message||String(e);console.warn('[Billing rate master]',e);}
  // Read-only: derive billed trips from issued invoices and their saved trip lines.
  // Never mark a trip billed from a draft or a missing invoice linkage.
  invoiceTripIds=new Set();
  const inv=await S().from('ekta_freight_invoices').select('id').eq('status','ISSUED');
  if(inv.error){console.warn('[EKTA LEDGER] Invoice status unavailable:',inv.error);$('ledgerMessage').textContent='Invoice status could not be verified: '+inv.error.message;}
- else if(inv.data?.length){
+ else {billingInvoiceCheckOK=true;}
+ if(!inv.error&&inv.data?.length){
   const ids=inv.data.map(x=>x.id).filter(Boolean);
   for(let i=0;i<ids.length;i+=100){
    const lines=await S().from('ekta_freight_invoice_lines').select('trip_id').in('invoice_id',ids.slice(i,i+100));
-   if(lines.error){invoiceTripIds.clear();console.warn('[EKTA LEDGER] Invoice lines unavailable:',lines.error);$('ledgerMessage').textContent='Invoice trip mapping could not be verified: '+lines.error.message;break;}
+   if(lines.error){billingInvoiceCheckOK=false;invoiceTripIds.clear();console.warn('[EKTA LEDGER] Invoice lines unavailable:',lines.error);$('ledgerMessage').textContent='Invoice trip mapping could not be verified: '+lines.error.message;break;}
    for(const line of lines.data||[])if(line.trip_id)invoiceTripIds.add(String(line.trip_id));
   }
  }
@@ -378,6 +478,7 @@ async function saveRate(t,amount,reason){
 function toggle(id,on){
  const t=trips.find(x=>String(x.id)===String(id));if(!t)return;
  if(on){
+  if(type!=='Billing Client'||direct(parties.find(p=>String(p.id)===String(t.party_id))))return;
   if(invoiceTripIds.has(String(id))||!ready(t)||rate(t)<=0){alert('Only unbilled Ready for Billing trips with positive freight can be selected.');render();return;}
   // In a company group, different GST billing units must never share an invoice.
   const firstSelected=trips.find(x=>selectedTrips.has(String(x.id)));
@@ -398,7 +499,7 @@ function toggle(id,on){
 function chooseBillingUnit(id){
  selected=id||null;selectedTrips.clear();render();
 }
-function preview(){const first=trips.find(t=>selectedTrips.has(String(t.id)));const billingPartyId=first?.party_id||selected;const p=parties.find(x=>String(x.id)===String(billingPartyId));if(!p){alert('Select one billing party before creating an invoice.');return;}const chosen=trips.filter(t=>selectedTrips.has(String(t.id))&&String(t.party_id)===String(billingPartyId)&&!invoiceTripIds.has(String(t.id))&&ready(t)&&rate(t)>0);if(!chosen.length){alert('Select at least one Ready for Billing trip with positive freight.');return;}if(!window.EktaInvoice){alert('Invoice module is not loaded.');return;}const lines=chosen.map(t=>({trip_id:t.id,truck:trucks.find(x=>String(x.id)===String(t.truck_id))?.truck_number||'',lr:podSummary(t).lrDisplay,lr_date:podSummary(t).dates.join(', ')||String(t.lr_date||'').slice(0,10),from:t.loading_point||t.from_location||'',to:t.destination||t.to_location||'',size:t.vehicle_category||'',freight:rate(t)}));
+function preview(){const first=trips.find(t=>selectedTrips.has(String(t.id)));const billingPartyId=first?.party_id||selected;const p=parties.find(x=>String(x.id)===String(billingPartyId));if(!p||direct(p)||norm(p.party_type)!=='billing client'){alert('Select one billing party before creating an invoice.');return;}const chosen=trips.filter(t=>selectedTrips.has(String(t.id))&&String(t.party_id)===String(billingPartyId)&&!invoiceTripIds.has(String(t.id))&&ready(t)&&rate(t)>0);if(!chosen.length){alert('Select at least one Ready for Billing trip with positive freight.');return;}if(!window.EktaInvoice){alert('Invoice module is not loaded.');return;}const lines=chosen.map(t=>({trip_id:t.id,truck:trucks.find(x=>String(x.id)===String(t.truck_id))?.truck_number||'',lr:podSummary(t).lrDisplay,lr_date:podSummary(t).dates.join(', ')||String(t.lr_date||'').slice(0,10),from:t.loading_point||t.from_location||'',to:t.destination||t.to_location||'',size:t.vehicle_category||'',freight:rate(t)}));
  const special=/\bHAIER\b|LX\s*PANTOS/i.test(String(p.name||''));
  if(special||chosen.length===1){window.EktaInvoice.openDraft({party:p,lines});return;}
  const previous=document.getElementById('ektaCommonBillingMode');if(previous)previous.remove();
@@ -416,8 +517,8 @@ function filter(s){statusFilter=s;summarySelection=null;selected=null;selectedTr
  function backToSummary(){if(window.EKTA_BILLING_STANDALONE){if(window.opener&&!window.opener.closed)window.opener.focus();return;}summarySelection=null;selected=null;selectedTrips.clear();statementSearch='';if($('ledgerStatementSearch'))$('ledgerStatementSearch').value='';if($('ledgerSearch'))$('ledgerSearch').value='';dropdownOpen=false;render();}
  function select(id){
  const p=parties.find(x=>String(x.id)===String(id));
- if(!p||norm(p.party_type)!==norm(type))return;
- if(norm(p.party_type)==='transporter'){
+ if(!p||norm(ledgerKind(p))!==norm(type))return;
+ if(workingParty(p)){
   summarySelection=null;selected=null;selectedTrips.clear();dropdownOpen=false;
   $('ledgerSearch').value=partyLabel(p);render();
   selectSummary('TRANSPORTER:'+String(p.id),'all');
@@ -426,27 +527,28 @@ function filter(s){statusFilter=s;summarySelection=null;selected=null;selectedTr
  summarySelection=null;selected=id;selectedTrips.clear();dropdownOpen=false;
  $('ledgerSearch').value=partyLabel(p);render();
 }
- function podAction(id,action){
+ let podPreviewToken=0, podPreviewKey=null, podPreviewBlob=null;
+ function closePODOverlay(){podPreviewToken++;if(podPreviewKey)document.removeEventListener('keydown',podPreviewKey,true);podPreviewKey=null;if(podPreviewBlob)URL.revokeObjectURL(podPreviewBlob);podPreviewBlob=null;document.getElementById('ektaLedgerPODOverlay')?.remove();}
+ async function podAction(id,action){
  const t=trips.find(x=>String(x.id)===String(id));if(!t)return;
- if(!note(t.notes,'POD_DOC_PATH')&&!note(t.notes,'POD_DOC_PATH_2')&&!note(t.notes,'POD_DOC_PATH_3')){
-  alert('No POD document uploaded for this trip yet.');return;
+ const paths=Array.from({length:100},(_,i)=>note(t.notes,i?'POD_DOC_PATH_'+(i+1):'POD_DOC_PATH')).filter(Boolean);
+ if(!paths.length){alert('No POD document uploaded for this trip yet.');return;}
+ closePODOverlay();let index=0,zoom=100;
+ const overlay=document.createElement('div');overlay.id='ektaLedgerPODOverlay';overlay.style.cssText='position:fixed;inset:0;z-index:2147483000;background:#172b40;display:flex;flex-direction:column;padding:10px;gap:8px;color:white';
+ const truck=trucks.find(x=>String(x.id)===String(t.truck_id));
+ overlay.innerHTML=`<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;font:600 14px Arial"><span style="margin-right:auto">${safe(truck?.truck_number||t.trip_number||'POD')}</span><button data-p="prev">← Previous</button><span data-p="count"></span><button data-p="next">Next →</button><button data-p="minus">−</button><span data-p="zoom">100%</span><button data-p="plus">+</button><button data-p="download">Download</button><button data-p="close">✕ Close</button></div><div data-p="body" style="flex:1;min-height:0;overflow:auto;background:#eef2f6;color:#172b40;text-align:center;border-radius:6px"></div>`;
+ document.body.appendChild(overlay);const q=k=>overlay.querySelector('[data-p="'+k+'"]');overlay.querySelectorAll('button').forEach(b=>b.style.cssText='background:white;color:#173653;border:0;border-radius:5px;padding:7px 12px;cursor:pointer');
+ async function urlFor(path){if(/^https?:\/\//i.test(path))return path;const r=await S().storage.from('pod-documents').createSignedUrl(path,3600);if(r.error)throw r.error;return r.data.signedUrl;}
+ function scale(){q('zoom').textContent=zoom+'%';const img=q('body').querySelector('img');if(img)img.style.width=zoom+'%';}
+ async function show(){const token=++podPreviewToken;if(podPreviewBlob)URL.revokeObjectURL(podPreviewBlob);podPreviewBlob=null;zoom=100;scale();q('count').textContent=(index+1)+' / '+paths.length;q('prev').disabled=index===0;q('next').disabled=index===paths.length-1;q('body').textContent='Loading POD…';try{const url=await urlFor(paths[index]);const res=await fetch(url);if(!res.ok)throw Error('Document unavailable');const blob=await res.blob();if(token!==podPreviewToken)return;const pdf=blob.type.includes('pdf')||/\.pdf(?:$|\?)/i.test(paths[index]);const img=blob.type.startsWith('image/')||/\.(jpg|jpeg|png|webp|gif|bmp)(?:$|\?)/i.test(paths[index]);if(!pdf&&!img)throw Error('Unsupported preview format');podPreviewBlob=URL.createObjectURL(blob);const el=document.createElement(pdf?'iframe':'img');el.src=podPreviewBlob;el.title='POD preview';el.style.cssText=pdf?'width:100%;height:100%;border:0':'width:100%;max-width:none;height:auto;display:block;margin:auto';q('body').replaceChildren(el);q('minus').disabled=q('plus').disabled=pdf;}catch(e){if(token===podPreviewToken)q('body').textContent='Preview failed: '+e.message;}}
+ async function download(){try{const res=await fetch(await urlFor(paths[index]));if(!res.ok)throw Error('Download failed');const u=URL.createObjectURL(await res.blob());const a=document.createElement('a');a.href=u;a.download=paths[index].split('/').pop().split('?')[0]||'POD';a.click();setTimeout(()=>URL.revokeObjectURL(u),30000);}catch(e){alert(e.message);}}
+ q('prev').onclick=()=>{if(index>0){index--;show();}};q('next').onclick=()=>{if(index<paths.length-1){index++;show();}};q('minus').onclick=()=>{zoom=Math.max(25,zoom-25);scale();};q('plus').onclick=()=>{zoom=Math.min(300,zoom+25);scale();};q('close').onclick=closePODOverlay;q('download').onclick=download;
+ podPreviewKey=e=>{if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();closePODOverlay();}};document.addEventListener('keydown',podPreviewKey,true);show();if(action==='download')download();
  }
- let overlay=document.getElementById('ektaLedgerPODOverlay');
- if(!overlay){
-  overlay=document.createElement('div');overlay.id='ektaLedgerPODOverlay';
-  overlay.style.cssText='position:fixed;inset:0;z-index:2147483000;background:rgba(15,23,42,.7);display:flex;flex-direction:column;padding:12px;';
-  overlay.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;color:white;font-weight:700;padding:0 8px 9px"><span>POD Documents — View / Download / OCR</span><button type="button" id="ektaLedgerPODClose" style="border:0;border-radius:7px;background:white;color:#173653;padding:8px 14px;cursor:pointer">✕ Close</button></div><iframe title="POD Documents" style="border:0;flex:1;width:100%;background:transparent;border-radius:12px" allow="clipboard-read; clipboard-write"></iframe>';
-  document.body.appendChild(overlay);
-  overlay.querySelector('#ektaLedgerPODClose').onclick=closePODOverlay;
- }
- overlay.style.display='flex';
- overlay.querySelector('iframe').src='pod.html?ledger_embed=1&trip_id='+encodeURIComponent(id);
-}
-function closePODOverlay(){const el=document.getElementById('ektaLedgerPODOverlay');if(el){el.querySelector('iframe').src='about:blank';el.remove();}refresh();}
  document.addEventListener('click',e=>{if(!e.target.closest('#ledgerSearchWrap')&&dropdownOpen){dropdownOpen=false;const d=$('ledgerDropdown');if(d)d.classList.add('hidden');}});
  function open(){$('ektaLedgerPage')?.classList.remove('hidden');refresh();}
 function close(){if(window.EKTA_BILLING_STANDALONE){window.close();return;}$('ektaLedgerPage')?.classList.add('hidden');}
-function invoiceHistoryScope(){if(!window.EKTA_BILLING_STANDALONE||!summarySelection)return null;const ids=parties.filter(p=>summaryCompanyKey(p)===summarySelection.companyKey).map(p=>String(p.id));return {partyIds:ids,companyName:summaryCompanyName(parties.find(p=>summaryCompanyKey(p)===summarySelection.companyKey)||{})};}
+function invoiceHistoryScope(){if(!window.EKTA_BILLING_STANDALONE||!summarySelection)return null;const ids=parties.filter(p=>!workingParty(p)&&summaryCompanyKey(p)===summarySelection.companyKey).map(p=>String(p.id));return {partyIds:ids,companyName:summaryCompanyName(parties.find(p=>!workingParty(p)&&summaryCompanyKey(p)===summarySelection.companyKey)||{})};}
  window.EktaPartyLedger={invoiceHistoryScope,open,close,refresh,render,backToSummary,selectSummary,chooseBillingUnit,confirmHaierRoute,saveConsigneeInline,setType,select,searchInput,searchKey,filter,setStatementSearch,podAction,closePODOverlay,editRate,toggle,preview};
 if(window.EKTA_BILLING_STANDALONE){
  document.addEventListener('DOMContentLoaded',async()=>{
@@ -455,7 +557,7 @@ if(window.EKTA_BILLING_STANDALONE){
   $('ektaLedgerPage')?.classList.remove('hidden');
   await refresh();
   const company=params.get('company'),route=params.get('route');
-  if(company&&['haier','other','review','all'].includes(route))selectSummary(company,route);
+  if(company&&['haier','other','return','review','all'].includes(route))selectSummary(company,route);
  });
 }
 })();
