@@ -191,7 +191,7 @@ function truckByShort(code){
 }
 function partyMatchesByCode(code){
  code=clean(code).replace(/^0+/,"");
- return state.parties.filter(p=>clean(p.party_code||p.code).replace(/^0+/,"")===code);
+ return state.parties.filter(p=>partyCodeMatches(p,code));
 }
 function partyByCode(code){
  code=clean(code).replace(/^0+/,"");
@@ -401,6 +401,18 @@ function partyInstruction(r){
  if(!m)return null;
  return {code:m[1],category:m[2].startsWith('ADV')?'PARTY_ADVANCE':'PARTY_BALANCE',matches:partyMatchesByCode(m[1])};
 }
+function reversalMatch(r,bank){
+ const m=clean(r.narration||r.bank_narration).match(/UPI\/RVSL(\d+)\//i);if(!m||!num(r.credit)||num(r.debit)||state.accountLoadError)return null;
+ const hits=state.accountTransactions.filter(x=>x.bank_account_name===bank&&x.category==='DRIVER_ADVANCE'&&x.posting_status==='CONFIRMED'&&num(x.debit)>0&&!num(x.credit)&&x.driver_id&&x.truck_id&&x.transaction_date<=statementDateISO(r.date||r.transaction_date)&&clean(x.bank_narration).match(/UPI\/(\d+)\//i)?.[1]===m[1]);return hits.length===1?hits[0]:null;
+}
+async function verifyReversal(r,bank,ref){
+ if(!ref||!num(r.credit)||num(r.debit))throw Error('Select original advance for bank credit.');
+ const h=await loadAccountHistory();if(h.error)throw h.error;
+ const hits=h.data.filter(x=>x.bank_account_name===bank&&clean(x.reference_number).toUpperCase()===ref&&x.category==='DRIVER_ADVANCE'&&x.posting_status==='CONFIRMED'&&num(x.debit)>0&&!num(x.credit)&&x.driver_id&&x.truck_id&&x.transaction_date<=statementDateISO(r.date||r.transaction_date));
+ if(hits.length!==1)throw Error('Original advance missing or ambiguous.');const o=hits[0];
+ const used=h.data.filter(x=>x.bank_account_name===bank&&x.category==='DRIVER_ADVANCE'&&x.posting_status==='CONFIRMED'&&clean(x.user_remark).startsWith('ADVANCE_REVERSAL_OF:'+ref+';')).reduce((s,x)=>s+Math.round(num(x.credit)*100),0);
+ if(used+Math.round(num(r.credit)*100)>Math.round(num(o.debit)*100))throw Error('Refund exceeds remaining original advance.');return o;
+}
 function getSuggestion(i){
  const r=state.rows[i],d=window.EktaSmartMapping.suggest(r,state.trucks);
  const selection=state.reviewSelections[i]||{};
@@ -409,14 +421,22 @@ function getSuggestion(i){
  const driver=selection.driverText!==undefined?(selection.driver_id?state.drivers.find(x=>String(x.id)===String(selection.driver_id)):null):(selection.driver_id?state.drivers.find(x=>String(x.id)===String(selection.driver_id)):assignment.driver);
  const instruction=partyInstruction(r);
  let category=selection.category||instruction?.category||d.category;
+ if(category==='BILLING_RECEIPT_UI')category='PARTY_BALANCE';
+ if(!selection.category&&category==='REVERSAL_REVIEW'&&reversalMatch(r,state.selectedBank))category='DRIVER_ADVANCE_REVERSAL';
  const selectedParty=selection.party_id?state.parties.find(p=>String(p.id)===String(selection.party_id)):instruction?.matches.length===1?instruction.matches[0]:null;
  if(selectedParty&&partyKind(selectedParty)==='BILLING'&&['PARTY_ADVANCE','PARTY_BALANCE'].includes(category))category='PARTY_BALANCE';
  const party=selection.party_id?state.parties.find(p=>String(p.id)===String(selection.party_id)):instruction?.matches.length===1?instruction.matches[0]:null;
  return {r,d,truck,driver,assignment,category,party,instruction};
 }
 const driverCats=new Set(['DRIVER_ADVANCE','DRIVER_SETTLEMENT']);
-const truckCats=new Set(['DRIVER_ADVANCE','DRIVER_SETTLEMENT','DIESEL','UREA_DEF','REPAIR_MAINTENANCE','UNLOADING','EMI_LOAN','VEHICLE_LOAN_EMI','CHASSIS_LOAN_EMI','BODY_LOAN_EMI','VEHICLE_SALE','FASTAG_TOLL']);
-const categories=[['SUSPENSE','Needs Review / Suspense'],['DRIVER_ADVANCE','Driver Advance'],['DRIVER_SETTLEMENT','Driver Hissab / Settlement'],['DIESEL','Diesel'],['UREA_DEF','Urea / DEF'],['REPAIR_MAINTENANCE','Truck Work / Repair'],['UNLOADING','Unloading'],['VEHICLE_LOAN_EMI','Vehicle Loan EMI'],['EMI_BOUNCE_CHARGE','EMI Bounce Charges'],['CHASSIS_LOAN_EMI','Chassis Loan EMI'],['BODY_LOAN_EMI','Body Loan EMI'],['PERSONAL_EXPENSE','Personal Expense'],['HOME_LOAN_EMI','Home Loan EMI'],['EMI_LOAN','EMI / Loan (Old / Unclassified)'],['FASTAG_TOLL','FASTag / Toll'],['VEHICLE_SALE','Vehicle Sale'],['BANK_TRANSFER','Internal Bank Transfer'],['REVERSAL_REVIEW','Reversal — Review'],['DRIVER_ADVANCE_REVERSAL','Driver Advance Reversal'],['OFFICE_EXPENSE','Office Expense'],['PARTY_BALANCE','Party Balance Received'],['PARTY_ADVANCE','Party Advance Received'],['SALARY','Staff Salary'],['STAFF_ADVANCE','Staff Advance'],['VEHICLE_PAPER','Vehicle Paper'],['SALES','Sales Ledger'],['OTHER_EXPENSE','Other Expense'],['VENDOR_PAYMENT','Vendor Payment / Repair']];
+const truckCats=new Set(['DRIVER_ADVANCE','DRIVER_SETTLEMENT','DIESEL','UREA_DEF','REPAIR_MAINTENANCE','UNLOADING','EMI_LOAN','VEHICLE_LOAN_EMI','CHASSIS_LOAN_EMI','BODY_LOAN_EMI','VEHICLE_SALE','FASTAG_TOLL','WORK']);
+const categories=[['SUSPENSE','Needs Review / Suspense'],['DRIVER_ADVANCE','Driver Advance'],['DRIVER_SETTLEMENT','Driver Hissab / Settlement'],['DIESEL','Diesel'],['UREA_DEF','Urea / DEF'],['REPAIR_MAINTENANCE','Truck Work / Repair'],['UNLOADING','Unloading'],['VEHICLE_LOAN_EMI','Vehicle Loan EMI'],['EMI_BOUNCE_CHARGE','EMI Bounce Charges'],['CHASSIS_LOAN_EMI','Chassis Loan EMI'],['BODY_LOAN_EMI','Body Loan EMI'],['PERSONAL_EXPENSE','Personal Expense'],['HOME_LOAN_EMI','Home Loan EMI'],['EMI_LOAN','EMI / Loan (Old / Unclassified)'],['FASTAG_TOLL','FASTag / Toll'],['VEHICLE_SALE','Vehicle Sale'],['BANK_TRANSFER','Internal Bank Transfer'],['REVERSAL_REVIEW','Reversal — Review'],['DRIVER_ADVANCE_REVERSAL','Driver Advance Reversal'],['OFFICE_EXPENSE','Office Expense'],['BILLING_RECEIPT_UI','Billing Party Payment Received'],['PARTY_BALANCE','Transporter Balance Received'],['PARTY_ADVANCE','Transporter Advance Received'],['SALARY','Staff Salary'],['STAFF_ADVANCE','Staff Advance'],['VEHICLE_PAPER','Vehicle Paper'],['SALES','Sales Ledger'],['OTHER_EXPENSE','Other Expense'],['VENDOR_PAYMENT','Vendor Payment / Repair']];
+// Include every postable dashboard ledger code, not aggregate or standalone cards.
+for(const [,label,codes] of ledgerDefinitions)for(const code of codes){
+ if(!categories.some(c=>c[0]===code)&&code!=='DRIVER_SETTLEMENT_UNALLOCATED')categories.push([code,codes.length===1?label:code.replace(/_/g,' ')]);
+}
+function partyTypeForSelection(i){const c=state.reviewSelections[i]?.category;return c==='BILLING_RECEIPT_UI'?'BILLING':['PARTY_ADVANCE','PARTY_BALANCE'].includes(c)?'TRANSPORTER':null;}
+function partyCodeMatches(p,code){const c=clean(code).toUpperCase().replace(/^0+/,''),v=clean(p.party_code||p.code).toUpperCase().replace(/^0+/,'');return !c||v===c||v.split(/__UNIT__|_UNIT_/)[0]===c;}
 function renderRows(){
  const b=$('acRows');updateStatementExportButton();if(!b)return;
  if(!state.rows.length){b.innerHTML='<tr><td colspan="7">No statement read yet.</td></tr>';return;}
@@ -438,16 +458,16 @@ function renderInlineForm(i){
  const chooseDriver=()=>field('Assigned driver (type / select)',`<input ${disabled} data-ekta-suggest="driver" data-ekta-row="${i}" style="${inputStyle};font-weight:400;font-size:13px" placeholder="Type driver name" value="${esc(sel.driverText??(driver?(driver.driver_name||driver.name||driver.full_name||''):''))}" onchange="EktaAccounts.setDriverText(${i},this.value)">`);
  const vendor=state.vendors.find(v=>String(v.id)===String(sel.vendor_id));
  const vendorField=()=>field('Vendor code / name',`<input ${disabled} data-ekta-suggest="vendor" data-ekta-row="${i}" value="${esc(sel.vendorText??vendor?.vendor_code??'')}" placeholder="V0001" style="${inputStyle}" onchange="EktaAccounts.setVendorCode(${i},this.value)"><small>${esc(vendor?.name||'Choose Vendor Code from list')}</small>`);
- const partyField=()=>field('Party code (type to search)',`<input ${disabled} value="${esc(sel.partyCode??instruction?.code??'')}" placeholder="e.g. 420" style="${inputStyle}" oninput="EktaAccounts.setPartyCode(${i},this.value)" onblur="EktaAccounts.refreshReview()">`)+field('Party / branch',`<select ${disabled} style="${inputStyle}" onchange="EktaAccounts.setChoice(${i},'party_id',this.value)"><option value="">Choose exact party / branch</option>${state.parties.filter(p=>!clean(sel.partyCode??instruction?.code)||clean(p.party_code||p.code)===clean(sel.partyCode??instruction?.code)).map(p=>`<option value="${esc(p.id)}" ${String(party?.id)===String(p.id)?'selected':''}>${esc((p.party_code||p.code||'')+' '+(p.name||p.party_name||'')+' '+(p.location||p.city||''))}</option>`).join('')}</select>`);
+ const partyField=()=>field('Party code (type to search)',`<input ${disabled} value="${esc(sel.partyCode??instruction?.code??'')}" placeholder="e.g. 420" style="${inputStyle}" oninput="EktaAccounts.setPartyCode(${i},this.value)" onblur="EktaAccounts.refreshReview()">`)+field('Party / branch',`<select ${disabled} style="${inputStyle}" onchange="EktaAccounts.setChoice(${i},'party_id',this.value)"><option value="">Choose exact party / branch</option>${state.parties.filter(p=>partyCodeMatches(p,sel.partyCode??instruction?.code)&&(!partyTypeForSelection(i)||partyKind(p)===partyTypeForSelection(i))).map(p=>`<option value="${esc(p.id)}" ${String(party?.id)===String(p.id)?'selected':''}>${esc((p.party_code||p.code||'')+' '+(p.name||p.party_name||'')+' '+(p.location||p.city||''))}</option>`).join('')}</select>`);
  let extra='';
- if(category==='DRIVER_ADVANCE_REVERSAL')extra=field('Original Advance Reference',`<input ${disabled} style="${inputStyle}" value="${esc(sel.originalRef||'')}" placeholder="e.g. S2663163" onchange="EktaAccounts.setOriginalRef(${i},this.value)"><small>Original saved Driver Advance reference required</small>`);
+ if(category==='DRIVER_ADVANCE_REVERSAL')extra=field('Original Advance Reference',`<input ${disabled} style="${inputStyle}" value="${esc(sel.originalRef||reversalMatch(r,state.selectedBank)?.reference_number||'')}" placeholder="e.g. S2663163" onchange="EktaAccounts.setOriginalRef(${i},this.value)"><small>Original saved Driver Advance reference required</small>`);
  else if(category==='VENDOR_PAYMENT')extra=vendorField()+chooseTruck();
  else if(['PARTY_ADVANCE','PARTY_BALANCE'].includes(category))extra=partyField();
  else if(driverCats.has(category))extra=chooseTruck()+chooseDriver();
  else if(truckCats.has(category))extra=chooseTruck();
  if(category==='DIESEL')extra+=field('Diesel Litres (L)',`<input ${disabled} type="number" min="0.01" step="0.01" value="${esc(sel.litres??'')}" placeholder="e.g. 42" style="${inputStyle}" onchange="EktaAccounts.setLitres(${i},this.value)">`);
  const remarks=field('Remark (optional)',`<input ${disabled} style="${inputStyle}" value="${esc(r.user_remark||'')}" placeholder="Notes / reference" onchange="EktaAccounts.setRemark(${i},this.value)">`);
- return `<div class="ekta-inline-fields">${field('Category (type / select)',`<input ${disabled} data-ekta-suggest="category" data-ekta-row="${i}" value="${esc(categories.find(([v])=>v===category)?.[1]||'')}" placeholder="Urea, EMI, ADV..." style="${inputStyle};font-weight:400;font-size:13px;color:#334155" onfocus="this.select()" onchange="EktaAccounts.searchCategory(${i},this.value)">`)}${extra}${remarks}</div>`;
+ return `<div class="ekta-inline-fields">${field('Category (type / select)',`<input ${disabled} data-ekta-suggest="category" data-ekta-row="${i}" value="${esc(categories.find(([v])=>v===(sel.category==='BILLING_RECEIPT_UI'||(!sel.category&&partyKind(party)==='BILLING'&&category==='PARTY_BALANCE')?'BILLING_RECEIPT_UI':category))?.[1]||'')}" placeholder="Urea, EMI, ADV..." style="${inputStyle};font-weight:400;font-size:13px;color:#334155" onfocus="this.select()" onchange="EktaAccounts.searchCategory(${i},this.value)">`)}${extra}${remarks}</div>`;
 }
 function toggleReview(i){state.expandedReview=state.expandedReview===i?null:i;renderRows()}
 function refreshReview(){renderRows()}
@@ -480,16 +500,27 @@ function drawSuggest(input,all=false){
  if(!values.length)return closeSuggest();
  if(!suggestMenu){suggestMenu=document.createElement('div');suggestMenu.className='ekta-suggestion-list';document.body.appendChild(suggestMenu);}
  suggestInput=input;suggestValues=values;suggestIndex=0;
- // Anchor suggestions below the active field, never above or over another transaction.
- // Limit height to the visible room below; the table can be scrolled to reveal more.
+ // Use the larger visible side when the list cannot fit below.
  const rect=input.getBoundingClientRect();
- const roomBelow=Math.max(0,window.innerHeight-rect.bottom-8);
+ const viewport=window.visualViewport;
+ const top=viewport?.offsetTop||0,left=viewport?.offsetLeft||0;
+ const bottom=top+(viewport?.height||window.innerHeight),right=left+(viewport?.width||window.innerWidth);
+ const below=Math.max(0,bottom-rect.bottom-11),above=Math.max(0,rect.top-top-11);
  suggestMenu.style.position='fixed';
- suggestMenu.style.left=Math.max(4,rect.left)+'px';
- suggestMenu.style.width=Math.max(175,rect.width)+'px';
- suggestMenu.style.top=(rect.bottom+3)+'px';
- suggestMenu.style.maxHeight=Math.max(0,Math.min(190,roomBelow-3))+'px';
+ suggestMenu.style.boxSizing='border-box';
+ const width=Math.min(Math.max(175,rect.width),Math.max(0,right-left-8));
+ suggestMenu.style.width=width+'px';
+ suggestMenu.style.left=Math.max(left+4,Math.min(rect.left,right-width-4))+'px';
+ suggestMenu.style.top='0px';
+ suggestMenu.style.bottom='auto';
+ suggestMenu.style.maxHeight='190px';
  suggestMenu.innerHTML=values.map((v,j)=>`<div class="ekta-suggestion-item${j===0?' is-active':''}" data-suggest-index="${j}">${esc(v)}</div>`).join('');
+ const desired=Math.min(190,suggestMenu.scrollHeight+2);
+ const up=below<desired&&above>below;
+ const height=Math.min(desired,up?above:below);
+ if(height<24)return closeSuggest();
+ suggestMenu.style.maxHeight=height+'px';
+ suggestMenu.style.top=(up?rect.top-3-suggestMenu.getBoundingClientRect().height:rect.bottom+3)+'px';
 }
 function selectSuggest(index){
  const input=suggestInput,value=suggestValues[index];if(!input||value===undefined)return;
@@ -507,6 +538,8 @@ function initSuggestions(){
  document.addEventListener('pointerdown',e=>{const item=e.target.closest?.('.ekta-suggestion-item');if(item){e.preventDefault();selectSuggest(Number(item.dataset.suggestIndex));return;}if(!e.target.closest?.('input[data-ekta-suggest]'))closeSuggest();});
  document.addEventListener('scroll',e=>{if(suggestMenu&&!suggestMenu.contains(e.target))closeSuggest();},true);
  window.addEventListener('resize',closeSuggest);
+ window.visualViewport?.addEventListener('resize',closeSuggest);
+ window.visualViewport?.addEventListener('scroll',closeSuggest);
 }
 function setPartyCode(i,value){state.reviewSelections[i]??={};state.reviewSelections[i].partyCode=value;delete state.reviewSelections[i].party_id;const r=state.rows[i];if(!r)return;const cat=getSuggestion(i).category;const suffix=cat==='PARTY_ADVANCE'?'ADV':'BAL';r.user_remark=clean(value)?clean(value)+' '+suffix:'';}
 function setTruckText(i,value){const matches=state.trucks.filter(t=>norm(t.truck_number)===norm(value));if(matches.length!==1){alert('Select exact truck number from the list.');return;}state.reviewSelections[i]??={};state.reviewSelections[i].truckText=value;setChoice(i,'truck_id',matches[0].id)}
@@ -635,22 +668,28 @@ async function linkTrip(rowId,input){
 }
 function cancelLedgerEdit(){ledgerEditId=null;renderGeneric()}
 function ledgerEditForm(r){
- const opts=categories.filter(x=>!['REVERSAL_REVIEW','DRIVER_ADVANCE_REVERSAL'].includes(x[0])).map(([v,label])=>`<option value="${esc(v)}" ${v===r.category?'selected':''}>${esc(label)}</option>`).join('');
+ const opts=categories.filter(x=>x[0]!=='REVERSAL_REVIEW').map(([v,label])=>`<option value="${esc(v)}" ${v===(r.category==='PARTY_BALANCE'&&receiptTypeForRow(r)==='BILLING'?'BILLING_RECEIPT_UI':r.category)?'selected':''}>${esc(label)}</option>`).join('');
  const master=(arr,field,label)=>`<label style="display:flex;flex-direction:column;gap:3px;font-size:10px">${label}<select id="ledgerEdit${field}" class="border rounded p-2 text-xs"><option value="">— None —</option>${arr.map(x=>`<option value="${esc(x.id)}" ${String(r[field]||'')===String(x.id)?'selected':''}>${esc(x.truck_number||x.driver_name||x.name||x.party_name||x.full_name||x.id)}</option>`).join('')}</select></label>`;
- return `<tr><td colspan="9" style="background:#f8fafc;white-space:normal"><div style="display:flex;gap:9px;flex-wrap:wrap;align-items:end;padding:8px"><label style="font-size:10px">Ledger Category<select id="ledgerEditCategory" class="border rounded p-2 text-xs" style="display:block;min-width:180px">${opts}</select></label>${master(state.trucks,'truck_id','Truck')}${master(state.drivers,'driver_id','Driver')}${master(state.parties,'party_id','Party')}<label style="font-size:10px">Remark<input id="ledgerEditRemark" class="border rounded p-2 text-xs" style="display:block;min-width:200px" value="${esc(r.user_remark||'')}"></label><button type="button" class="btn primary" onclick="EktaAccounts.saveLedgerEdit('${esc(r.id)}')">Save Correction</button><button type="button" class="btn" onclick="EktaAccounts.cancelLedgerEdit()">Cancel</button></div><div style="font-size:10px;color:#64748b;padding:0 8px 8px">Bank date, reference and debit/credit are locked. Category corrections update the same transaction, not a new bank entry.</div></td></tr>`;
+ return `<tr><td colspan="9" style="background:#f8fafc;white-space:normal"><div style="display:flex;gap:9px;flex-wrap:wrap;align-items:end;padding:8px"><label style="font-size:10px">Ledger Category<select id="ledgerEditCategory" class="border rounded p-2 text-xs" style="display:block;min-width:180px">${opts}</select></label>${master(state.trucks,'truck_id','Truck')}${master(state.drivers,'driver_id','Driver')}${master(state.parties,'party_id','Party')}<label style="font-size:10px">Remark<input id="ledgerEditRemark" class="border rounded p-2 text-xs" style="display:block;min-width:200px" value="${esc(r.user_remark||'')}"></label><button type="button" class="btn primary" onclick="EktaAccounts.saveLedgerEdit('${esc(r.id)}')">Save Correction</button><button type="button" class="btn" onclick="EktaAccounts.cancelLedgerEdit()">Cancel</button></div><div style="font-size:10px;color:#64748b;padding:0 8px 8px">For Driver Advance Reversal, select that category; original reference will be requested. Bank date, reference and debit/credit are locked. Category corrections update the same transaction, not a new bank entry.</div></td></tr>`;
 }
 async function saveLedgerEdit(id){
  if(state.busy||!S?.from)return;
  const r=state.accountTransactions.find(x=>String(x.id)===String(id));if(!r)return alert('Entry not found. Refresh.');
  const val=k=>clean(document.getElementById('ledgerEdit'+k)?.value);
- const category=val('Category'),remark=val('Remark'),truck_id=val('truck_id')||null,driver_id=val('driver_id')||null,party_id=val('party_id')||null;
+ const chosenCategory=val('Category'),category=chosenCategory==='BILLING_RECEIPT_UI'?'PARTY_BALANCE':chosenCategory,remark=val('Remark'),truck_id=val('truck_id')||null,driver_id=val('driver_id')||null,party_id=val('party_id')||null;
+ if(category==='DRIVER_ADVANCE_REVERSAL'){
+  if(r.posting_status!=='SUSPENSE'||r.category!=='SUSPENSE')return alert('Only saved suspense credits can be linked here.');
+  const ref=clean(prompt('Original Driver Advance reference',reversalMatch(r,r.bank_account_name)?.reference_number||'')).toUpperCase();if(!ref)return;
+  state.busy=true;try{const o=await verifyReversal(r,r.bank_account_name,ref);if(!confirm('Link '+money(r.credit)+' to '+ref+' / '+(state.drivers.find(d=>d.id===o.driver_id)?.name||o.driver_id)+'?'))return;
+  const {data,error}=await S.from('account_transactions').update({category:'DRIVER_ADVANCE',posting_status:'CONFIRMED',truck_id:o.truck_id,driver_id:o.driver_id,party_id:null,trip_id:o.trip_id||null,user_remark:'ADVANCE_REVERSAL_OF:'+ref+'; '+remark,confirmed_at:new Date().toISOString()}).eq('id',r.id).eq('category','SUSPENSE').eq('posting_status','SUSPENSE').select('id').single();if(error||!data)throw error||Error('Update not verified');ledgerEditId=null;await loadMasters();renderGeneric();alert('Reversal saved.');}catch(e){alert('Reversal not saved: '+(e.message||e));}finally{state.busy=false;}return;
+ }
  if(!categories.some(x=>x[0]===category)||['REVERSAL_REVIEW','DRIVER_ADVANCE_REVERSAL'].includes(category))return alert('Choose a valid ledger.');
  if(category==='EMI_LOAN')return alert('Choose a specific loan category, not unclassified EMI.');
  if(driverCats.has(category)&&(!truck_id||!driver_id))return alert('Select both truck and driver.');
  if(truckCats.has(category)&&category!=="VEHICLE_LOAN_EMI"&&!truck_id)return alert('Select truck for this category.');
  if(['PARTY_BALANCE','PARTY_ADVANCE'].includes(category)){
   if(!party_id||!num(r.credit)||num(r.debit))return alert('Party receipts require a selected Party and a bank credit.');
-  const party=state.parties.find(x=>String(x.id)===party_id);if(!partyKind(party))return alert('Party Master type missing.');
+  const party=state.parties.find(x=>String(x.id)===party_id);if(!partyKind(party))return alert('Party Master type missing.');if(chosenCategory==='BILLING_RECEIPT_UI'&&partyKind(party)!=='BILLING')return alert('Select a Billing Party.');if(chosenCategory==='PARTY_ADVANCE'&&partyKind(party)!=='TRANSPORTER')return alert('Select a Transporter.');
  }
  if(['VEHICLE_LOAN_EMI','CHASSIS_LOAN_EMI','BODY_LOAN_EMI','EMI_BOUNCE_CHARGE','HOME_LOAN_EMI'].includes(category)&&(!num(r.debit)||num(r.credit))&&!(category===r.category&&category!=='EMI_BOUNCE_CHARGE'&&num(r.credit)>0&&!num(r.debit)))return alert('New EMI must be a debit; existing loan credits may be corrected.');
  if(category==='DIESEL'&&(!truck_id||!num(r.quantity_litres)))return alert('Diesel entry needs a truck and saved litres.');
@@ -840,16 +879,16 @@ async function analyzeAI(){
 function chooseFile(file){if(!file)return;state.file=file;state.rows=[];state.reviewSelections={};state.selectedBank="";renderRows();$("acFileStatus").textContent=file.name;$("acFileMeta").classList.remove("hidden");$("acFileMeta").innerHTML=`<b>${esc(file.name)}</b> • ${(file.size/1024/1024).toFixed(2)} MB`;$("acAnalyzeBtn").disabled=false}
 // Export only the current locally extracted statement; no database writes.
 async function exportStatementExcel(){
- if(!state.rows.length||state.rows.some(r=>r.status!=='CONFIRMED'||!r.db_id))return alert('Confirm all entries first. Suspense must be resolved.');
+ if(!state.rows.length||state.rows.some(r=>!['CONFIRMED','SUSPENSE'].includes(r.status)||!r.db_id))return alert('Save all entries first (Confirmed or Suspense).');
  try{
  const history=await loadAccountHistory();if(history.error)throw history.error;
- const map=new Map(history.data.map(x=>[x.id,x]));const rows=state.rows.map(r=>{const x=map.get(r.db_id);if(!x||x.posting_status!=='CONFIRMED'||x.bank_account_name!==state.selectedBank||num(x.debit)!==num(r.debit)||num(x.credit)!==num(r.credit))throw Error('Saved entry verification failed');return [r.date,r.narration,num(r.debit),num(r.credit),clean(r.bank_transaction_id||r.reference),r.closing_balance,categories.find(c=>c[0]===x.category)?.[1]||x.category,state.trucks.find(t=>t.id===x.truck_id)?.truck_number||'',state.drivers.find(t=>t.id===x.driver_id)?.driver_name||state.drivers.find(t=>t.id===x.driver_id)?.name||'',state.parties.find(t=>t.id===x.party_id)?.name||state.parties.find(t=>t.id===x.party_id)?.party_name||'',state.vendors.find(t=>t.id===x.vendor_id)?.name||'',x.trip_id||'',x.user_remark||'',x.bank_account_name,x.posting_status];});
+ const map=new Map(history.data.map(x=>[x.id,x]));const rows=state.rows.map(r=>{const x=map.get(r.db_id);if(!x||!['CONFIRMED','SUSPENSE'].includes(x.posting_status)||x.bank_account_name!==state.selectedBank||num(x.debit)!==num(r.debit)||num(x.credit)!==num(r.credit))throw Error('Saved entry verification failed');return [r.date,r.narration,num(r.debit),num(r.credit),clean(r.bank_transaction_id||r.reference),r.closing_balance,categories.find(c=>c[0]===x.category)?.[1]||x.category,state.trucks.find(t=>t.id===x.truck_id)?.truck_number||'',state.drivers.find(t=>t.id===x.driver_id)?.driver_name||state.drivers.find(t=>t.id===x.driver_id)?.name||'',state.parties.find(t=>t.id===x.party_id)?.name||state.parties.find(t=>t.id===x.party_id)?.party_name||'',state.vendors.find(t=>t.id===x.vendor_id)?.name||'',x.trip_id||'',x.user_remark||'',x.bank_account_name,x.posting_status];});
  if(!window.XLSX)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=ok;s.onerror=no;document.head.appendChild(s)});
  const audit=window.EktaBankParser.validate(state.rows),first=audit.direction==='newest-first'?state.rows.at(-1):state.rows[0],last=audit.direction==='newest-first'?state.rows[0]:state.rows.at(-1);
- const ws=XLSX.utils.aoa_to_sheet([['Date','Bank Narration','Debit','Credit','Reference','Closing Balance','Category','Vehicle','Driver','Party','Vendor','Trip ID','Our Remark','Bank Account','Status'],...rows,[],['TOTAL','',audit.totalDebit,audit.totalCredit],['Opening Balance',Number(first.closing_balance)+num(first.debit)-num(first.credit)],['Closing Balance',Number(last.closing_balance)]]);ws['!cols']=[12,45,15,15,20,18,28,18,24,30,24,38,45,20,15].map(wch=>({wch}));ws['!autofilter']={ref:'A1:O'+(rows.length+1)};const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Statement');XLSX.writeFile(wb,'Ekta_Statement_'+state.selectedBank+'.xlsx');
+ const ws=XLSX.utils.aoa_to_sheet([['Date','Bank Narration','Debit','Credit','Reference','Closing Balance','Category','Vehicle','Driver','Party','Vendor','Trip ID','Our Remark','Bank Account','Status'],...rows,[],['TOTAL','',audit.totalDebit,audit.totalCredit],['Opening Balance',Number(first.closing_balance)+num(first.debit)-num(first.credit)],['Closing Balance',Number(last.closing_balance)]]);ws['!cols']=[12,45,15,15,20,18,28,18,24,30,24,38,45,20,15].map(wch=>({wch}));ws['!autofilter']={ref:'A1:O'+(rows.length+1)};const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Statement');const suspense=rows.filter(r=>r[14]==='SUSPENSE');if(suspense.length){const review=XLSX.utils.aoa_to_sheet([['Date','Bank Narration','Debit','Credit','Reference','Closing Balance','Category','Vehicle','Driver','Party','Vendor','Trip ID','Our Remark','Bank Account','Status'],...suspense]);review['!cols']=ws['!cols'];XLSX.utils.book_append_sheet(wb,review,'Suspense Review');}XLSX.writeFile(wb,'Ekta_Statement_'+state.selectedBank+'.xlsx');
  }catch(e){alert('Export failed: '+(e.message||e));}
 }
-function updateStatementExportButton(){const b=$('acExportExcelBtn');if(b){const pending=state.rows.filter(r=>r.status!=='CONFIRMED').length;b.disabled=!state.rows.length||pending>0;b.textContent=pending?'Export Excel ('+pending+' pending)':'Complete Statement - Export Excel';}}
+function updateStatementExportButton(){const b=$('acExportExcelBtn');if(b){const pending=state.rows.filter(r=>!['CONFIRMED','SUSPENSE'].includes(r.status)||!r.db_id).length;b.disabled=!state.rows.length||pending>0;b.textContent=pending?'Export Excel ('+pending+' pending)':'Complete Statement - Export Excel';}}
 function bankSelectionChanged(){state.rows=[];state.reviewSelections={};state.selectedBank="";renderRows();if($("acSummary"))$("acSummary").textContent="Bank selection changed. Read & Validate again; previous review cleared. No saving enabled."}
 function resetStatement(){state.file=null;state.rows=[];state.reviewSelections={};if($("acFile"))$("acFile").value="";$("acFileStatus").textContent="No file selected";$("acFileMeta").classList.add("hidden");renderRows();setBusy(false)}
 async function persistMaster(i,forceSuspense=false){
@@ -863,9 +902,11 @@ async function persistMaster(i,forceSuspense=false){
   if(category==='SUSPENSE'||category==='POSSIBLE_EMI'||category==='REVERSAL_REVIEW')return alert('Select a verified ledger category or use Suspense.');
   if((category==='PARTY_ADVANCE'||category==='PARTY_BALANCE')){
    if(!r.credit||r.debit)return alert('Party advance/balance received must be a bank CREDIT. Review this entry.');
-   if(!instruction)return alert('Enter a valid Party Code and select ADV or BAL.');
-   if(!instruction.matches.some(p=>String(p.id)===String(party?.id)))return alert('Select a matching Party Master record for this code. Check branch if necessary.');
+   const enteredCode=clean(state.reviewSelections[i]?.partyCode||instruction?.code);
+   if(!enteredCode)return alert('Enter a valid Party Code.');
+   if(!party||!partyCodeMatches(party,enteredCode))return alert('Select a matching Party Master record for this code. Check branch if necessary.');
    if(!partyKind(party))return alert('Party Master type missing. Set Billing Party or Transporter before saving.');
+   if(partyTypeForSelection(i)&&partyKind(party)!==partyTypeForSelection(i))return alert('Select a party of the chosen ledger type.');
    if(partyKind(party)==='BILLING'&&category==='PARTY_ADVANCE')return alert('Billing Party receipt must be saved as Party Balance Received.');
   }
   if((['HOME_LOAN_EMI','VEHICLE_LOAN_EMI','CHASSIS_LOAN_EMI','BODY_LOAN_EMI','EMI_BOUNCE_CHARGE'].includes(category))&&(!r.debit||r.credit))return alert('EMI payment must be a bank DEBIT. Review the transaction.');
@@ -874,6 +915,7 @@ async function persistMaster(i,forceSuspense=false){
    const litres=Number(state.reviewSelections[i]?.litres);
    if(!Number.isFinite(litres)||litres<=0)return alert('Enter valid Diesel Litres before confirming.');
   }
+  if(category==='DRIVER_ADVANCE'&&num(r.credit))return alert('Use Driver Advance Reversal for returned advance.');
   if(category==='DRIVER_ADVANCE_REVERSAL'&&(!r.credit||r.debit))return alert('Advance reversal must be a bank CREDIT.');
   if(category==='EMI_LOAN')return alert('Please choose Vehicle Loan EMI or Home Loan EMI before confirming this EMI.');
   if(truckCats.has(category)&&category!=="VEHICLE_LOAN_EMI"&&!truck)return alert('Select the correct truck before confirming.');
@@ -884,19 +926,11 @@ async function persistMaster(i,forceSuspense=false){
  const date=statementDateISO(r.date);if(!date)return alert('Invalid transaction date.');
  let reversalOriginal=null;
  if(!forceSuspense&&category==='DRIVER_ADVANCE_REVERSAL'){
-  const originalRef=clean(state.reviewSelections[i]?.originalRef).toUpperCase();
+  const originalRef=clean(state.reviewSelections[i]?.originalRef||reversalMatch(r,state.selectedBank)?.reference_number).toUpperCase();
+  state.reviewSelections[i]??={};state.reviewSelections[i].originalRef=originalRef;
   if(!originalRef)return alert('Enter Original Advance Reference before reversal.');
   if(originalRef===clean(r.reference).toUpperCase())return alert('Reversal reference and original reference cannot be the same.');
-  const {data:originals,error:origError}=await S.from('account_transactions').select('id,reference_number,category,debit,credit,driver_id,truck_id,posting_status,transaction_date,bank_account_name').eq('reference_number',originalRef).limit(1000);
-  if(origError)return alert('Cannot verify original advance: '+origError.message);
-  const eligible=(originals||[]).filter(x=>x.category==='DRIVER_ADVANCE'&&x.posting_status==='CONFIRMED'&&num(x.debit)>0&&!num(x.credit)&&x.driver_id&&x.truck_id&&x.bank_account_name===state.selectedBank);
-  if(eligible.length!==1)return alert('Exactly one confirmed original Driver Advance with truck, driver and same bank account is required. Check original entry first.');
-  reversalOriginal=eligible[0];
-  if(num(r.credit)>num(reversalOriginal.debit))return alert('Reversal exceeds original advance amount.');
-  const {data:priorReversals,error:priorError}=await S.from('account_transactions').select('id,category,credit,user_remark,posting_status').eq('category','DRIVER_ADVANCE').eq('posting_status','CONFIRMED').limit(1000);
-  if(priorError)return alert('Cannot check previous reversals: '+priorError.message);
-  const already=(priorReversals||[]).filter(x=>clean(x.user_remark).startsWith('ADVANCE_REVERSAL_OF:'+originalRef+';')).reduce((a,x)=>a+num(x.credit),0);
-  if(already+num(r.credit)>num(reversalOriginal.debit))return alert('Reversal already adjusted or exceeds remaining original advance.');
+  try{reversalOriginal=await verifyReversal(r,state.selectedBank,originalRef);}catch(e){return alert(e.message||e);}
   if(!confirm('Adjust '+money(r.credit)+' against ORIGINAL ADVANCE '+originalRef+'? Driver and truck will be copied from the confirmed original.'))return;
  }
 
@@ -908,7 +942,7 @@ async function persistMaster(i,forceSuspense=false){
   const {data:existing,error:checkError}=await S.from('account_transactions').select('id,transaction_date,debit,credit,bank_account_name,reference_number,bank_narration').eq('reference_number',ref).limit(1000);
   if(checkError)throw checkError;
   if((existing||[]).some(x=>x.bank_account_name===state.selectedBank&&x.transaction_date===date&&num(x.debit)===num(r.debit)&&num(x.credit)===num(r.credit)&&clean(x.bank_narration)===clean(r.narration)))return alert('This exact bank entry already exists. Duplicate save blocked.');
-  const payload={transaction_date:date,bank_narration:r.narration||null,reference_number:ref,debit:num(r.debit),credit:num(r.credit),closing_balance:hasBalance(r)?Number(r.closing_balance):null,user_remark:reversalOriginal?'ADVANCE_REVERSAL_OF:'+clean(state.reviewSelections[i].originalRef).toUpperCase()+'; '+clean(r.user_remark):clean(r.user_remark)||null,ai_remark:r.ai_remark||null,category:forceSuspense?'SUSPENSE':reversalOriginal?'DRIVER_ADVANCE':category,posting_status:forceSuspense?'SUSPENSE':'CONFIRMED',party_id:forceSuspense?null:party?.id||null,vendor_id:forceSuspense?null:category==='VENDOR_PAYMENT'?selectedVendor?.id||null:null,truck_id:forceSuspense?null:reversalOriginal?.truck_id||truck?.id||null,driver_id:forceSuspense?null:reversalOriginal?.driver_id||(driverCats.has(category)?driver?.id||null:null),trip_id:null,bank_name:state.selectedBank.split('-')[0],bank_account_name:state.selectedBank,quantity_litres:forceSuspense?null:category==='DIESEL'?Number(state.reviewSelections[i]?.litres):null,confirmed_at:new Date().toISOString()};
+  const payload={transaction_date:date,bank_narration:r.narration||null,reference_number:ref,debit:num(r.debit),credit:num(r.credit),closing_balance:hasBalance(r)?Number(r.closing_balance):null,user_remark:reversalOriginal?'ADVANCE_REVERSAL_OF:'+clean(state.reviewSelections[i].originalRef).toUpperCase()+'; '+clean(r.user_remark):clean(r.user_remark)||null,ai_remark:r.ai_remark||null,category:forceSuspense?'SUSPENSE':reversalOriginal?'DRIVER_ADVANCE':category,posting_status:forceSuspense?'SUSPENSE':'CONFIRMED',party_id:forceSuspense||category==='BANK_TRANSFER'?null:party?.id||null,vendor_id:forceSuspense?null:category==='VENDOR_PAYMENT'?selectedVendor?.id||null:null,truck_id:forceSuspense||category==='BANK_TRANSFER'?null:reversalOriginal?.truck_id||truck?.id||null,driver_id:forceSuspense?null:reversalOriginal?.driver_id||(driverCats.has(category)?driver?.id||null:null),trip_id:null,bank_name:state.selectedBank.split('-')[0],bank_account_name:state.selectedBank,quantity_litres:forceSuspense?null:category==='DIESEL'?Number(state.reviewSelections[i]?.litres):null,confirmed_at:new Date().toISOString()};
   if(payload.category==='UNLOADING'){const t=await unloadingTrip(payload.truck_id,date);payload.trip_id=t?.id||null;payload.party_id=t?.party_id||null;}
   const {data,error}=await S.from('account_transactions').insert(payload).select('id').single();
   if(error)throw error;
