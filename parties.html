@@ -111,20 +111,20 @@
                 <div class="border border-slate-200 bg-slate-50/70 rounded-xl p-3">
                     <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
                         <div>
-                            <div class="text-xs font-black text-slate-800"><i class="fa-solid fa-wand-magic-sparkles text-violet-600 mr-2"></i>AI Import Full Rate List</div>
-                            <div class="text-[10px] text-slate-500 mt-1">Upload a complete rate sheet, review extracted destinations and freight, then confirm. Existing saved rates are unchanged until confirmation.</div>
+                            <div class="text-xs font-black text-slate-800"><i class="fa-solid fa-file-excel text-emerald-600 mr-2"></i>Import Excel Rate List</div>
+                            <div class="text-[10px] text-slate-500 mt-1">Select the party and effective date, upload Excel, review rates and confirm replacement.</div>
                         </div>
                         <div class="flex flex-wrap gap-2">
-                            <input id="rateAiFile" type="file" accept="image/*,application/pdf" class="hidden" onchange="window.EktaParties.analyzeRateFile(this.files?.[0])">
-                            <button type="button" onclick="document.getElementById('rateAiFile').click()" class="px-3 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-bold"><i class="fa-solid fa-upload mr-1"></i>AI Import Photo / PDF</button>
+                            <input id="rateAiFile" type="file" accept=".xlsx,.xls" class="hidden" onchange="window.EktaParties.analyzeRateFile(this.files?.[0])">
+                            <button type="button" onclick="document.getElementById('rateAiFile').click()" class="px-3 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-bold"><i class="fa-solid fa-upload mr-1"></i>Import Excel</button>
                             <button type="button" onclick="window.EktaParties.cancelAiRateImport()" class="px-3 py-2 border border-slate-300 bg-white text-slate-700 rounded-lg text-xs font-bold"><i class="fa-solid fa-xmark mr-1"></i>Cancel Import / Clear Preview</button>
                         </div>
                     </div>
-                    <div id="rateAiStatus" class="hidden mt-3 text-xs rounded-lg px-3 py-2"></div>
+                    <div class="flex gap-2 mt-2"><select id="rateExcelSheet" class="hidden border rounded-lg px-3 py-2 text-xs" onchange="window.EktaParties.selectExcelSheet(this.value)"></select></div><div id="rateAiStatus" class="hidden mt-3 text-xs rounded-lg px-3 py-2"></div>
                     <div id="rateAiPreview" class="hidden mt-3">
                         <div class="flex items-center justify-between gap-2 mb-2">
-                            <div class="text-xs font-black text-slate-700">Rate Preview — Manual + AI (verify/edit before confirming)</div>
-                            <button type="button" onclick="window.EktaParties.confirmAiRates()" class="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold"><i class="fa-solid fa-check mr-1"></i>Confirm Rate List</button>
+                            <div class="text-xs font-black text-slate-700">Excel Preview — verify before saving</div>
+                            <button type="button" onclick="window.EktaParties.confirmAiRates()" class="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold"><i class="fa-solid fa-check mr-1"></i>Confirm & Replace</button>
                         </div>
                         <div class="overflow-x-auto border border-violet-200 rounded-lg bg-white">
                             <table class="w-full text-xs min-w-[760px]">
@@ -135,14 +135,14 @@
                     </div>
                 </div>
 
-                <div class="overflow-x-auto border border-slate-200 rounded-xl">
+                <div class="flex items-center justify-between gap-3"><strong class="text-sm text-slate-800">Saved Rates</strong><input id="rateDestinationSearch" placeholder="Search destination..." class="border rounded-lg px-3 py-2 text-xs" oninput="window.EktaParties.loadRateList()"></div><div class="overflow-x-auto border border-slate-200 rounded-xl rate-grid">
                     <table class="w-full text-xs min-w-[760px]">
                         <thead id="rateListHead" class="bg-slate-50 text-slate-600"></thead>
                         <tbody id="rateListBody"></tbody>
                     </table>
                     <div class="px-3 py-2 border-t border-slate-100 flex items-center justify-between gap-3">
                         <div id="rateListFooter" class="text-[10px] text-slate-500"></div>
-                        <div class="text-[10px] text-slate-400">Manual/AI → Preview/Edit/Delete → Confirm</div>
+                        <div class="text-[10px] text-slate-400">Excel → Preview → Confirm</div>
                     </div>
                 </div>
             </div>
@@ -344,7 +344,7 @@
                     </div>
 
                     <div class="md:col-span-2 rounded-xl border border-blue-200 bg-blue-50 p-3">
-                        <h3 class="text-sm font-bold text-slate-800 mb-3">Opening Balance</h3>
+                        <h3 class="text-sm font-bold text-slate-800 mb-3">Billing &amp; Payment Settings</h3><label class="party-label" for="partyPaymentProcess">Billing / Payment Process</label><select id="partyPaymentProcess" class="party-field bg-white"><option value="INVOICE">Invoice Billing — Bill required</option><option value="DIRECT">Direct Payment — Advance &amp; Balance</option></select><p class="text-xs text-slate-500 mt-2 mb-4">Transporters always use Direct Payment. Billing Client type remains unchanged.</p><h3 class="text-sm font-bold text-slate-800 mb-3">Opening Balance</h3>
                         <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
                             <div><label class="party-label" for="partyOpeningDebit">Opening Debit (₹)</label><input id="partyOpeningDebit" type="number" min="0" max="999999999999.99" step="0.01" value="0" class="party-field"><small>Receivable</small></div>
                             <div><label class="party-label" for="partyOpeningCredit">Opening Credit (₹)</label><input id="partyOpeningCredit" type="number" min="0" max="999999999999.99" step="0.01" value="0" class="party-field"><small>Payable / excess received</small></div>
@@ -458,6 +458,7 @@
       <div class="flex flex-wrap items-center gap-2">
         <button id="ledgerBillingTab" onclick="window.EktaPartyLedger.setType('Billing Client')" class="px-4 py-2 rounded-lg text-xs font-bold">Billing Parties</button>
         <button id="ledgerTransporterTab" onclick="window.EktaPartyLedger.setType('Transporter')" class="px-4 py-2 rounded-lg text-xs font-bold">Transporters</button>
+        <button onclick="window.EktaPartyLedger.openDailyEntry()" class="px-4 py-2 rounded-lg text-xs font-bold bg-blue-600 text-white">Daily Entry</button>
         <div class="relative flex-1 min-w-[240px]" id="ledgerSearchWrap">
           <input id="ledgerSearch" autocomplete="off" onfocus="window.EktaPartyLedger.searchInput(true)" oninput="window.EktaPartyLedger.searchInput(true)" onkeydown="window.EktaPartyLedger.searchKey(event)" placeholder="Search party code, name, unit, city, truck or LR..." class="w-full border rounded-lg px-3 py-2 text-xs outline-none focus:ring-2 focus:ring-blue-200">
           <div id="ledgerDropdown" class="hidden absolute z-50 left-0 right-0 top-full mt-1 max-h-64 overflow-auto rounded-lg border bg-white shadow-xl"></div>
@@ -488,5 +489,7 @@
 
 <!-- Transporter Working Sheet opens in its own browser tab. -->
 <script src="transporter-working-sheet.js"></script>
-<script src="party-ledger.js?v=20261014-billing-new-tab-1"></script>
+<script src="party-ledger.js?v=20261207-rate-pod-4"></script>
 <script src="invoice.js"></script>
+
+<style>#billingWorkspace{border-radius:14px} #billingRatesPanel{padding:16px} #billingWorkspace .rate-grid{max-height:58vh;overflow:auto} #billingWorkspace thead{position:sticky;top:0;z-index:1;background:#e9eff6;color:#243b53} #billingWorkspace tbody tr:nth-child(even){background:#f7f9fc} #billingWorkspace tbody tr:hover{background:#edf5ff} #billingWorkspace th{white-space:nowrap} #billingWorkspace input:focus,#billingWorkspace select:focus{outline:2px solid #94b8d9;outline-offset:1px}</style>

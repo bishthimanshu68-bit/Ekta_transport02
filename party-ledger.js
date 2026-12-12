@@ -568,7 +568,7 @@ function filter(s){statusFilter=s;summarySelection=null;selected=null;selectedTr
  function open(){$('ektaLedgerPage')?.classList.remove('hidden');refresh();}
 function close(){if(window.EKTA_BILLING_STANDALONE){window.close();return;}$('ektaLedgerPage')?.classList.add('hidden');}
 function invoiceHistoryScope(){if(!window.EKTA_BILLING_STANDALONE||!summarySelection)return null;const ids=parties.filter(p=>!workingParty(p)&&summaryCompanyKey(p)===summarySelection.companyKey).map(p=>String(p.id));return {partyIds:ids,companyName:summaryCompanyName(parties.find(p=>!workingParty(p)&&summaryCompanyKey(p)===summarySelection.companyKey)||{})};}
- window.EktaPartyLedger={invoiceHistoryScope,open,close,refresh,render,backToSummary,selectSummary,chooseBillingUnit,confirmHaierRoute,saveConsigneeInline,setType,select,searchInput,searchKey,filter,setStatementSearch,podAction,closePODOverlay,openBillingEntry,editRate,toggle,preview};
+ window.EktaPartyLedger={openDailyEntry(){const url=new URL("transporter-working-sheet.html",location.href);url.searchParams.set("daily","1");if(!window.open(url.href,"_blank"))alert("Please allow pop-ups to open Daily Entry.");},invoiceHistoryScope,open,close,refresh,render,backToSummary,selectSummary,chooseBillingUnit,confirmHaierRoute,saveConsigneeInline,setType,select,searchInput,searchKey,filter,setStatementSearch,podAction,closePODOverlay,openBillingEntry,editRate,toggle,preview};
 if(window.EKTA_BILLING_STANDALONE){
  document.addEventListener('DOMContentLoaded',async()=>{
   const params=new URLSearchParams(location.search);
