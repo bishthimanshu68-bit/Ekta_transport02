@@ -6,7 +6,7 @@
 (function(){
 "use strict";
 
-const S=window.supabaseClient || (window.parent!==window ? window.parent.supabaseClient : null);
+const S=window.supabaseClient || (window.parent!==window ? window.parent.supabaseClient : null) || (()=>{try{return window.opener?.supabaseClient||null}catch(e){return null}})();
 const T={trips:"trips",trucks:"trucks",parties:"parties"};
 const $=id=>document.getElementById(id);
 let trips=[],trucks=[],parties=[],unloadingRows=[],unloadingError=null;
@@ -266,12 +266,13 @@ async function loadAll(){
  if(!available()){renderError("Supabase client not available. Make sure db.js loads before POD.");return}
  try{
   const [tr,tk,pt]=await Promise.all([
-    S.from(T.trips).select("*").order("created_at",{ascending:false}),
+    (new URLSearchParams(location.search).get("ledger_embed")==="1" ? S.from(T.trips).select("*").eq("id",new URLSearchParams(location.search).get("trip_id")) : S.from(T.trips).select("*").order("created_at",{ascending:false})),
     S.from(T.trucks).select("id,truck_number,status"),
     S.from(T.parties).select("id,party_code,name,party_type,city,zone,status")
   ]);
    if(tr.error)throw tr.error;if(tk.error)throw tk.error;if(pt.error)throw pt.error;
    trips=tr.data||[];trucks=tk.data||[];parties=pt.data||[];
+   if(new URLSearchParams(location.search).get("ledger_embed")==="1")return;
    // Market read failures must not hide or interrupt original POD records.
    try{
     const [mr,mv,mo]=await Promise.all([
@@ -720,7 +721,7 @@ async function savePODDocument(e){
   const r=await q.select("id");
   if(r.error)throw r.error;
   if(!r.data?.length)throw new Error("POD record changed during upload. Please retry.");
-  committed=true;const count=podQueue.length;podQueue=[];
+  committed=true;try{if(new URLSearchParams(location.search).get("ledger_embed")==="1")window.opener?.postMessage({type:"ekta-pod-saved",tripId},location.origin)}catch(e){}const count=podQueue.length;podQueue=[];
   await loadAll();
   const fresh=trips.find(x=>String(x.id)===String(tripId));if(fresh)showPODList(fresh);
   $("podUploadNote").textContent=`${count} POD(s) saved successfully. Add more without closing this form.`;
@@ -993,13 +994,14 @@ async function init(){
  const embedded=params.get("ledger_embed")==="1";
  if(embedded){
   $("podModule").style.display="none";
-  document.body.style.background="transparent";
+  document.body.style.background="#eef3f8";
+  const back=document.createElement("button");back.textContent="Back to Party Ledger";back.style.cssText="position:fixed;bottom:8px;right:8px;padding:10px;z-index:2147483647;background:#173653;color:white;border:0;border-radius:6px;cursor:pointer";back.onclick=()=>{if(!ocrBusy&&!podSaving)window.close()};document.body.append(back);
   const tripId=params.get("trip_id");
   await loadAll();
   if(tripId){
    if(!trips.some(t=>String(t.id)===String(tripId))){
     document.body.insertAdjacentHTML("beforeend",'<p style="padding:25px;color:#b91c1c">POD Trip not found or cannot be loaded.</p>');
-   }else openPODUpload(tripId);
+   }else if(params.get("ledger_action")==="view") { await viewAllPODs(tripId); } else openPODUpload(tripId);
   }
   return;
  }
