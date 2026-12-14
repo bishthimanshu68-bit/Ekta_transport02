@@ -590,7 +590,7 @@ async function loadAll(){
   for(const r of core)if(r.error)throw r.error;
   const [emptyFromRead,opt,fixedDays]=await Promise.all([
    S.from(T.trucks).select("id,empty_from_location"),
-   Promise.all([optionalTable(T.locations),optionalTable(T.gps),optionalTable(T.eway),loadPendingDriverRequests(),loadActiveProgramRequests()]),etReadFixedDays()
+   Promise.all([optionalTable(T.locations),Promise.resolve([]),optionalTable(T.eway),loadPendingDriverRequests(),loadActiveProgramRequests()]),etReadFixedDays()
   ]);
   if(loadSequence!==etLoadSequence)return;
   const nextTrucks=core[0].data||[];
@@ -621,10 +621,14 @@ async function loadAll(){
 }
 
 async function mergeTrueLatestGpsRows(loadSequence=etLoadSequence){
- const jobs=(trucks||[]).map(async tr=>{
+ const queue=(trucks||[]).slice();
+ const latest=[];
+ const jobs=Array.from({length:6},async()=>{
+ while(queue.length && loadSequence===etLoadSequence){
+ const tr=queue.shift();
   const vehicle=clean(tr?.truck_number).toUpperCase();
   const a=liveGpsAssignment(tr.id);
-  if(!vehicle||!a||a.start===null)return null;
+  if(!vehicle||!a||a.start===null)continue;
   try{
    const r=await S.from(T.gps)
     .select("vehicle_number,driver_mobile,latitude,longitude,recorded_at")
@@ -632,15 +636,15 @@ async function mergeTrueLatestGpsRows(loadSequence=etLoadSequence){
     .in("driver_mobile",[a.phone,"+91"+a.phone,"91"+a.phone])
     .gte("recorded_at",new Date(a.start).toISOString())
     .order("recorded_at",{ascending:false})
-    .limit(1);
+    .limit(3);
    if(r.error)throw r.error;
-   return (r.data||[])[0]||null;
+   latest.push(...(r.data||[]));
   }catch(e){
    console.warn("[EKTA TRACKING] Latest GPS row fetch failed for",vehicle,e.message);
-   return null;
   }
+ }
  });
- const latest=(await Promise.all(jobs)).filter(Boolean);
+ await Promise.all(jobs);
  if(loadSequence!==etLoadSequence)return;
  for(const x of latest){
   const v=clean(x.vehicle_number).toUpperCase();
