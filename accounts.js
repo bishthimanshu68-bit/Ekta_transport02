@@ -126,10 +126,10 @@ const directoryGroups=[
 ];
 let customLedgers=[],customLedgerError='';
 async function loadCustomLedgers(){
- const {data,error}=await S.from('account_ledger_master').select('code,name,group_key,direction').order('name');
+ const {data,error}=await S.from('account_ledger_master').select('code,name,group_key,direction,vehicle_required').order('name');
  customLedgerError=error?.message||'';if(error)return;
- for(const x of customLedgers){const i=categories.findIndex(c=>c[0]===x.code);if(i>=0)categories.splice(i,1);const j=ledgerDefinitions.findIndex(c=>c[0]===x.code);if(j>=0)ledgerDefinitions.splice(j,1);for(const g of directoryGroups){const k=g[2].indexOf(x.code);if(k>=0)g[2].splice(k,1);}}
- customLedgers=data||[];for(const x of customLedgers){categories.push([x.code,x.name]);ledgerDefinitions.push([x.code,x.name,[x.code]]);directoryGroups.find(g=>g[1]===x.group_key)?.[2].push(x.code);}
+ for(const x of customLedgers){truckCats.delete(x.code);const i=categories.findIndex(c=>c[0]===x.code);if(i>=0)categories.splice(i,1);const j=ledgerDefinitions.findIndex(c=>c[0]===x.code);if(j>=0)ledgerDefinitions.splice(j,1);for(const g of directoryGroups){const k=g[2].indexOf(x.code);if(k>=0)g[2].splice(k,1);}}
+ customLedgers=data||[];for(const x of customLedgers){if(x.vehicle_required)truckCats.add(x.code);categories.push([x.code,x.name]);ledgerDefinitions.push([x.code,x.name,[x.code]]);directoryGroups.find(g=>g[1]===x.group_key)?.[2].push(x.code);}
 }
 function allowedCustom(code,r){const x=customLedgers.find(x=>x.code===code);return !x||x.direction==='BOTH'||(x.direction==='DEBIT'&&num(r.debit)>0&&!num(r.credit))||(x.direction==='CREDIT'&&num(r.credit)>0&&!num(r.debit));}
 async function addLedger(group){
@@ -137,9 +137,19 @@ async function addLedger(group){
  const name=clean(prompt('New ledger name'));if(!name)return;
  if(name.length>80||categories.some(x=>x[1].toLowerCase()===name.toLowerCase())||ledgerDefinitions.some(x=>x[1].toLowerCase()===name.toLowerCase()))return alert('Duplicate or invalid ledger name.');
  const direction=clean(prompt('Transaction type: DEBIT, CREDIT or BOTH','DEBIT')).toUpperCase();if(!['DEBIT','CREDIT','BOTH'].includes(direction))return;
+ const vehicle_required=confirm("Require Vehicle Number for this ledger? OK = Yes, Cancel = No");
  const code='CUSTOM_'+crypto.randomUUID().replace(/-/g,'').toUpperCase();
- const {error}=await S.from('account_ledger_master').insert({code,name,group_key:group,direction});if(error)return alert('Ledger not saved: '+error.message);
+ const {error}=await S.from('account_ledger_master').insert({code,name,group_key:group,direction,vehicle_required});if(error)return alert('Ledger not saved: '+error.message);
  await loadCustomLedgers();renderDashboard();renderRows();if(customLedgerError)alert('Saved, but refresh failed: '+customLedgerError);
+}
+async function editLedgerVehicleRequirement(){
+ const x=customLedgers.find(x=>x.code===state.tab);if(!x||customLedgerError)return;
+ const required=confirm('Require Vehicle Number for '+x.name+'? OK = Yes, Cancel = No');
+ if(required===!!x.vehicle_required)return;
+ if(!confirm('Save Vehicle Number setting: '+(required?'Required':'Not required')+'? Existing transactions will not be changed.'))return;
+ const {data,error}=await S.from('account_ledger_master').update({vehicle_required:required}).eq('code',x.code).select('code').single();
+ if(error||!data)return alert('Setting not saved: '+(error?.message||'Update not verified'));
+ await loadCustomLedgers();renderDashboard();renderGeneric();renderRows();
 }
 let directoryQuery='', directoryActiveOnly=false;
 function directoryFilter(){
@@ -429,6 +439,7 @@ function getSuggestion(i){
  const selectedParty=selection.party_id?state.parties.find(p=>String(p.id)===String(selection.party_id)):instruction?.matches.length===1?instruction.matches[0]:null;
  if(selectedParty&&partyKind(selectedParty)==='BILLING'&&['PARTY_ADVANCE','PARTY_BALANCE'].includes(category))category='PARTY_BALANCE';
  const party=selection.party_id?state.parties.find(p=>String(p.id)===String(selection.party_id)):instruction?.matches.length===1?instruction.matches[0]:null;
+ if(customLedgers.some(x=>x.code===category&&x.vehicle_required))truck=state.trucks.find(t=>String(t.id)===String(selection.truck_id||""))||null;
  if(["FASTAG_TOLL","BANK_TRANSFER","HPCL_WALLET_RECHARGE"].includes(category))truck=null;return {r,d,truck,driver,assignment,category,party,instruction};
 }
 const driverCats=new Set(['DRIVER_ADVANCE','DRIVER_SETTLEMENT']);
@@ -728,7 +739,7 @@ async function saveLedgerEdit(id){
  if(!confirm('Correct this saved ledger entry? The original bank amount/date/reference will remain unchanged.'))return;
  state.busy=true;
  try{
-  const payload={category,posting_status:category==='SUSPENSE'?'SUSPENSE':'CONFIRMED',user_remark:remark||null,truck_id:truckCats.has(category)?truck_id:null,driver_id:driverCats.has(category)?driver_id:null,party_id:['PARTY_BALANCE','PARTY_ADVANCE'].includes(category)?party_id:null,trip_id:['PARTY_BALANCE','PARTY_ADVANCE'].includes(category)&&r.party_id===party_id?r.trip_id:null};
+  const payload={category,posting_status:category==='SUSPENSE'?'SUSPENSE':'CONFIRMED',user_remark:remark||null,truck_id:truckCats.has(category)?truck_id:(category===r.category&&customLedgers.some(x=>x.code===category)?r.truck_id:null),driver_id:driverCats.has(category)?driver_id:null,party_id:['PARTY_BALANCE','PARTY_ADVANCE'].includes(category)?party_id:null,trip_id:['PARTY_BALANCE','PARTY_ADVANCE'].includes(category)&&r.party_id===party_id?r.trip_id:null};
   if(['PARTY_BALANCE','PARTY_ADVANCE'].includes(category)){const p=state.parties.find(x=>String(x.id)===party_id);payload.party_group_code=clean(p?.party_code||p?.code).split(/__UNIT__|_UNIT_/)[0]||null;}else if(r.party_group_code)payload.party_group_code=null;
   if(category==='UNLOADING'){const t=r.category==='UNLOADING'&&r.truck_id===truck_id&&r.trip_id?{id:r.trip_id,party_id:r.party_id}:await unloadingTrip(truck_id,r.transaction_date);payload.trip_id=t?.id||null;payload.party_id=t?.party_id||null;}
   const {data,error}=await S.from('account_transactions').update(payload).eq('id',r.id).eq('category',r.category).eq('posting_status',r.posting_status).select('id').single();
@@ -820,7 +831,7 @@ function renderGeneric(){
   $("bankHistoryControls")?.classList.toggle("hidden",state.tab!=="bankhistory"&&!loanTabs.has(state.tab));
   if(state.tab==="bankhistory")return renderBankHistory();
   let [title,sub]=meta[state.tab]||[ledgerDefinitions.find(x=>x[0]===state.tab)?.[1]||"Accounts","Saved accounting transactions"];
-  $("genericTitle").textContent=title;$("genericSub").textContent=setupPending.has(state.tab)?"Setup pending · Existing classified records only; no new posting or balance calculation enabled.":sub;
+  $("genericTitle").textContent=title;if(customLedgers.some(x=>x.code===state.tab)){const b=document.createElement("button");b.type="button";b.className="btn";b.style.marginLeft="12px";b.textContent="Vehicle Setting: "+(truckCats.has(state.tab)?"Required":"Not required");b.onclick=editLedgerVehicleRequirement;$("genericTitle").appendChild(b);}$("genericSub").textContent=setupPending.has(state.tab)?"Setup pending · Existing classified records only; no new posting or balance calculation enabled.":sub;
   $("genericHead").innerHTML="<tr><th>Date</th><th>Particulars / Remark</th><th>Reference</th><th>Trip ID</th><th>Truck / Driver / Party</th><th class='money'>Debit</th><th class='money'>Credit</th><th>Status</th><th>Action</th></tr>";
   const q=clean($("genericSearch")?.value).toLowerCase();
   const trucks=new Map(state.trucks.map(x=>[String(x.id),x.truck_number]));
