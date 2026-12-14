@@ -1283,7 +1283,9 @@ if(passBtn)passBtn.addEventListener("click", async function(){
 
             const matchesStatus =
                 !statusFilter ||
-                String(driver.status || "") === statusFilter;
+                (statusFilter === "ActiveNotAssigned"
+                    ? driverIsActive && !assignment
+                    : String(driver.status || "") === statusFilter);
 
             return matchesSearch && matchesStatus;
         });
