@@ -66,7 +66,7 @@
    return da.localeCompare(db)||String(a.trip_number||'').localeCompare(String(b.trip_number||''));
   });
   const advance=receiptCategory==='PARTY_ADVANCE';
-  const base=['SN','Party Code','Party Name','City','Vehicle','Trip',daily?'Running Date':'Program Date','Loading Date','From','To','Freight'];
+  const base=['SN','Party Code','Party Name','City','Vehicle','Trip',...(daily?[]:['Program Date']),'Loading Date','From','To','Freight'];
   const extra=advance?['Advance Payable','Commission','Tripal Extra','Driver Advance','TDS','Other Deduction','Payment Received','Payment Mode','Received Date','Total Advance Adjusted','Pending Advance','Remarks']:['Balance','Reporting Date','Unloading Date','Detention Days','Loading Detention','Unloading Detention','Unloading Charge','TDS','Late Charge','Damage','Enam','Other Deduction','Total Balance','Payment Received','Payment Mode','Received Date','Pending Balance','Reminder','Remarks'];
   $('workingTitle').textContent=daily?'Daily Advance Working':advance?'Advance Working Page':'Balance Working Page';
    if(daily){const done=scope.filter(dailyDone).length;$('dailySummary').textContent=`Trips: ${scope.length} · Transporters: ${new Set(scope.map(t=>t.party_id)).size} · Done: ${done} · Pending: ${scope.length-done}`;}
@@ -78,7 +78,7 @@
   $('rows').innerHTML=filtered.map((t,i)=>{
    const p=partyById.get(String(t.party_id)),truck=truckById.get(String(t.truck_id)),w={...t.transporter_working,...drafts.get(String(t.id))};
    const freight=tripFreight(t), linked=tripReceipts(t,receiptCategory), c=calculations(t,w);
-   const cells=[i+1,p.party_code,p.name,p.city,truck?.truck_number,t.trip_number,daily?runningDate(t):date(t.program_date),date(t.loading_date),t.loading_point||t.from_location,t.destination||t.to_location,freight===null?'Rate pending':money(freight)].map(v=>'<td>'+esc(v??'—')+'</td>');
+   const cells=[i+1,p.party_code,p.name,p.city,truck?.truck_number,t.trip_number,...(daily?[]:[date(t.program_date)]),date(t.loading_date),t.loading_point||t.from_location,t.destination||t.to_location,freight===null?'Rate pending':money(freight)].map(v=>'<td>'+esc(v??'—')+'</td>');
    cells[4]=`<td><button type="button" class="quick-vehicle">${esc(truck?.truck_number??'—')}</button></td>`;
    const add=v=>cells.push('<td>'+v+'</td>');
    const calc=(key)=>add(`<b data-calc="${key}" data-state="${calcState(key,c[key])}">${esc(displayCalc(key,c[key]))}</b>`);
@@ -87,7 +87,7 @@
    else {calc('balance');add(esc(date(reportDate(t))));add(esc(date(unloadDate(t))));add(detentionBadge(detentionDays(t)));balanceKeys.forEach(k=>add(input(k,w[k])));calc('totalBalance');payment();calc('pendingBalance');calc('reminder');add(remarks('balance_remarks',w.balance_remarks));}
    add('<button type="button" class="save-work">Edit</button>'+(daily?' <button type="button" class="daily-complete">Mark Done</button>':'')+'<small class="save-status"></small>');
    return `<tr data-trip="${esc(t.id)}">${cells.join('')}</tr>`;
-  }).join('')||'<tr><td colspan="32">No trips found.</td></tr>';
+  }).join('')||`<tr><td colspan="${base.length+extra.length+1}">No trips found.</td></tr>`;
   for(const row of $('rows').querySelectorAll('tr[data-trip]')) paint(row);
   $('freightTotal').textContent=money(scope.reduce((s,t)=>note(t.notes,'FREIGHT_ENTERED_AT_PROGRAM')==='NO'?s:s+(amount(t.freight_amount??t.revenue)||0),0));
   $('pendingAdvanceTotal').textContent=money(scope.reduce((s,t)=>s+received(t,receiptCategory),0));
