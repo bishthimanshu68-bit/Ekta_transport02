@@ -24,7 +24,13 @@ function dateOnly(v){return v?String(v).slice(0,10):""}
 function today(){const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`}
 function fmt(v){if(!v)return "—";const d=new Date(dateOnly(v)+"T00:00:00");return isNaN(d)?"—":d.toLocaleDateString("en-IN",{day:"2-digit",month:"short",year:"numeric"})}
 function fmtDT(v){if(!v)return "—";const d=new Date(v);return isNaN(d)?"—":d.toLocaleString("en-IN",{day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"})}
-function getNote(notes,key){const m=clean(notes).match(new RegExp(`\\[TRACKING:${key}=([^\\]]+)\\]`,`i`));return m?m[1]:""}
+// Cache by exact notes text: edits automatically use a new cache key.
+const noteCache=new Map();
+function getNote(notes,key){
+ const text=clean(notes);let parsed=noteCache.get(text);
+ if(!parsed){parsed=new Map();for(const m of text.matchAll(/\[TRACKING:([^=\]]+)=([^\]]+)\]/gi)){const k=m[1].toUpperCase();if(!parsed.has(k))parsed.set(k,m[2]);}if(noteCache.size>=4000)noteCache.delete(noteCache.keys().next().value);noteCache.set(text,parsed);}
+ return parsed.get(String(key).toUpperCase())||"";
+}
 function putNote(notes,key,val){
  const tag=`[TRACKING:${key}=${val}]`;
  const re=new RegExp(`\\[TRACKING:${key}=[^\\]]*\\]`,`i`);
@@ -66,8 +72,9 @@ function podDocumentDetail(t,index){
 
 
 function available(){return S&&typeof S.from==="function"}
-function truck(id){return trucks.find(x=>String(x.id)===String(id))||null}
-function party(id){return parties.find(x=>String(x.id)===String(id))||null}
+let truckIndex=new Map(),partyIndex=new Map();
+function truck(id){return truckIndex.get(String(id))||null}
+function party(id){return partyIndex.get(String(id))||null}
 function podStatus(t){return clean(getNote(t.notes,"POD_STATUS")||"PENDING").toUpperCase()}
 function physicalStatus(t){return getNote(t.notes,"POD_PHYSICAL_STATUS")||podStatus(t)}
 let quickFilter="ALL",quickLastQuery="";
@@ -114,10 +121,13 @@ function podSent(t){return clean(getNote(t.notes,"POD_SENT")).toUpperCase()==="Y
 function podSentAt(t){return getNote(t.notes,"POD_SENT_AT")||""}
 function num(v){const n=Number(String(v??"").replace(/,/g,""));return Number.isFinite(n)?n:0}
 async function loadUnloading(){
- unloadingRows=[];unloadingError=null;
+ unloadingRows=[];unloadingError=null;paymentIndex.clear();
  try{for(let offset=0;;offset+=500){const {data,error}=await S.from('account_transactions').select('id,trip_id,truck_id,party_id,transaction_date,debit,credit,reference_number,bank_account_name').eq('category','UNLOADING').eq('posting_status','CONFIRMED').order('id').range(offset,offset+499);if(error)throw error;unloadingRows.push(...(data||[]));if((data||[]).length<500)break;}}catch(e){unloadingRows=[];unloadingError=e.message||String(e);}
+ for(const r of unloadingRows){const k=paymentKey(r.trip_id,r.truck_id,r.party_id);if(!paymentIndex.has(k))paymentIndex.set(k,[]);paymentIndex.get(k).push(r);}
 }
-function tripPayments(t){return t._market?[]:unloadingRows.filter(r=>String(r.trip_id)===String(t.id)&&String(r.truck_id)===String(t.truck_id)&&String(r.party_id)===String(t.party_id));}
+const paymentIndex=new Map();
+const paymentKey=(trip,truck,party)=>JSON.stringify([String(trip),String(truck),String(party)]);
+function tripPayments(t){return t._market?[]:paymentIndex.get(paymentKey(t.id,t.truck_id,t.party_id))||[];}
 function actualUnloading(t){return tripPayments(t).reduce((sum,r)=>sum+Math.round((num(r.debit)-num(r.credit))*100),0)/100;}
 function unloadingCharge(t){const override=getNote(t.notes,'POD_UNLOADING_CHARGE');return override!==''?num(override):t.unloading_charge!=null?num(t.unloading_charge):actualUnloading(t);}
 function unloadingPanel(t){if(t._market)return '';const rows=tripPayments(t);return `<div class="full pod-unload-panel"><b>Accounts · Unloading payments (read only)</b><p>${unloadingError?'Accounts unavailable: '+esc(unloadingError):'Actual paid: ₹'+actualUnloading(t).toFixed(2)+' · '+rows.length+' payment(s)'} · ${getNote(t.notes,'POD_UNLOADING_CHARGE')!==''?'Manual billing override':'Automatic billing default'}</p>${rows.map(r=>`<div>${esc(fmt(r.transaction_date))} · ${esc(r.bank_account_name||'Bank')} · ${esc(r.reference_number||'—')} · ₹${(num(r.debit)-num(r.credit)).toFixed(2)}</div>`).join('')}<small>Editing the charge below never changes the bank statement.</small></div>`;}
@@ -262,23 +272,26 @@ async function backfillTransporterLR(){
  }
  if(failures.length){console.warn("[POD] Transporter LR backfill",failures);alert("Transporter LR auto-save: "+failures.length+" record(s) not confirmed. First: "+failures[0]);}
 }
+async function readPages(table,columns,sort="id",ascending=true){
+ const data=[];for(let offset=0;;offset+=500){let q=S.from(table).select(columns).order(sort,{ascending});if(sort!=="id")q=q.order("id");const r=await q.range(offset,offset+499);if(r.error)return r;data.push(...(r.data||[]));if((r.data||[]).length<500)return {data,error:null};}
+}
 async function loadAll(){
  if(!available()){renderError("Supabase client not available. Make sure db.js loads before POD.");return}
  try{
   const [tr,tk,pt]=await Promise.all([
-    (new URLSearchParams(location.search).get("ledger_embed")==="1" ? S.from(T.trips).select("*").eq("id",new URLSearchParams(location.search).get("trip_id")) : S.from(T.trips).select("*").order("created_at",{ascending:false})),
-    S.from(T.trucks).select("id,truck_number,status"),
-    S.from(T.parties).select("id,party_code,name,party_type,city,zone,status")
+    (new URLSearchParams(location.search).get("ledger_embed")==="1" ? S.from(T.trips).select("*").eq("id",new URLSearchParams(location.search).get("trip_id")) : readPages(T.trips,"*","created_at",false)),
+    readPages(T.trucks,"id,truck_number,status"),
+    readPages(T.parties,"id,party_code,name,party_type,city,zone,status")
   ]);
    if(tr.error)throw tr.error;if(tk.error)throw tk.error;if(pt.error)throw pt.error;
-   trips=tr.data||[];trucks=tk.data||[];parties=pt.data||[];
+   trips=tr.data||[];trucks=tk.data||[];parties=pt.data||[];truckIndex=new Map(trucks.map(x=>[String(x.id),x]));partyIndex=new Map(parties.map(x=>[String(x.id),x]));
    if(new URLSearchParams(location.search).get("ledger_embed")==="1")return;
    // Market read failures must not hide or interrupt original POD records.
    try{
     const [mr,mv,mo]=await Promise.all([
-     S.from("market_trips").select("*").limit(5000),
-     S.from("market_vehicles").select("id,truck_number,transporter_id").limit(5000),
-     S.from("market_transporters").select("id,transporter_name").limit(5000)
+     readPages("market_trips","*"),
+     readPages("market_vehicles","id,truck_number,transporter_id"),
+     readPages("market_transporters","id,transporter_name")
     ]);
     for(const r of [mr,mv,mo])if(r.error)throw r.error;
     const vehicles=new Map((mv.data||[]).map(x=>[String(x.id),x]));
@@ -289,7 +302,7 @@ async function loadAll(){
     });
     trips.push(...market);
    }catch(e){console.warn("[POD] Market records unavailable; own-fleet POD remains usable",e)}
-  await backfillTransporterLR();await loadUnloading();await loadNGTRate();await applyNGTAutomatically();render();if($("podQuickTruck"))quickSearch();
+  await Promise.all([backfillTransporterLR(),loadUnloading(),loadNGTRate()]);await applyNGTAutomatically();render();if($("podQuickTruck"))quickSearch();
    if(ngtErrors.length){console.warn("[POD] NGT auto-apply issues:",ngtErrors);const bar=$("podNGTWarning");if(bar){bar.hidden=false;bar.textContent="NGT auto-save blocked for "+ngtErrors.length+" trip(s). First: "+ngtErrors[0]}}else{const bar=$("podNGTWarning");if(bar)bar.hidden=true;}
    if(ngtErrors.length)console.warn("[POD] NGT auto-apply problems",ngtErrors);
  }catch(err){
@@ -620,10 +633,15 @@ function renderPODQueue(){
  el.querySelectorAll('[data-pod-index]').forEach(x=>x.onclick=()=>{podSelected=Number(x.dataset.podIndex);renderPODQueue()});
  const f=podQueue[podSelected];if(f){const panel=document.createElement('div');panel.className='pod-review-layout';
  const groups=[['LR & vehicle',['LR_NUMBER','LR_DATE','VEHICLE','VEHICLE_TYPE']],['Party & route',['CONSIGNOR','CONSIGNEE','FROM','TO']],['Material & invoice',['QTY','WEIGHT','INVOICE_NO','PACKING_DAMAGE_QTY','SHORT_QTY']]];const fields=Object.fromEntries([...docFields,['VEHICLE','Vehicle Number'],['FROM','From'],['TO','To']]);
- panel.innerHTML=`<section class="pod-review-preview"><div class="pod-review-head"><b>POD PREVIEW · PAGES ${esc(f.pageRange||'All')}</b><button type="button" class="btn" id="podReviewRemove">Remove</button></div><div id="podReviewMedia"></div></section><section class="pod-review-fields"><div class="pod-review-head"><b>POD DETAILS</b></div><div id="podReviewWarning"></div>${f.ocr?groups.map(([label,keys])=>`<div class="pod-review-section"><b>${label}</b><div class="grid2">${keys.map(k=>popupField(fields[k],`ocr_${podSelected}_${k}`,f.ocr[k]||'',k==='LR_DATE'?'date':'text')).join('')}</div></div>`).join('')+`<label class="pod-review-confirm"><input type="checkbox" id="podReviewConfirm" ${f.verified?'checked':''}> CONFIRM POD DETAILS & PAGES</label>`:(transporterParty(t)?`<p>Automatic LR Number: <b>${esc(transportRef(t)||'Loading date / vehicle missing')}</b></p>`:'<p>Document ready for normal upload.</p>')}</section>`;el.append(panel);
+ panel.innerHTML=`<section class="pod-review-preview"><div class="pod-review-head"><b>POD PREVIEW · PAGES ${esc(f.pageRange||'All')}</b><button type="button" class="btn" id="podReviewRemove">Remove</button></div><div id="podReviewMedia"></div></section><section class="pod-review-fields"><div class="pod-review-head"><b>POD DETAILS · ${podSelected+1}</b></div><div id="podReviewWarning"></div>${f.ocr?groups.map(([label,keys])=>`<div class="pod-review-section"><b>${label}</b><div class="grid2">${keys.map(k=>popupField(fields[k],`ocr_${podSelected}_${k}`,f.ocr[k]||'',k==='LR_DATE'?'date':'text')).join('')}</div></div>`).join('')+`<label class="pod-review-confirm"><input type="checkbox" id="podReviewConfirm" ${f.verified?'checked':''}> CONFIRM POD DETAILS & PAGES</label>`:(transporterParty(t)?`<p>Automatic LR Number: <b>${esc(transportRef(t)||'Loading date / vehicle missing')}</b></p>`:'<p>Document ready for normal upload.</p>')}</section>`;el.append(panel);
  podPreviewURL=URL.createObjectURL(f);const media=document.createElement(f.type.startsWith('image/')?'img':'iframe');media.src=podPreviewURL+(media.tagName==='IFRAME'?'#view=Fit':'');media.title='Original POD';$('podReviewMedia').append(media);$('podReviewRemove').onclick=()=>removeQueuedPOD(podSelected);
  const norm=v=>String(v||'').replace(/[^a-z0-9]/gi,'').toUpperCase();const update=()=>{const mismatch=f.ocr&&norm(f.ocr.VEHICLE)!==norm(tripTruck(t)?.truck_number);$('podReviewWarning').textContent=mismatch?'Vehicle mismatch — selected trip '+tripTruck(t)?.truck_number+' / document '+f.ocr.VEHICLE:f.uncertain?'Review required: check fields and page grouping.':'';if(f.ocr){$('podReviewConfirm').disabled=!!mismatch;if(mismatch){f.verified=false;$('podReviewConfirm').checked=false}}$('podSaveAll').disabled=ocrBusy||podSaving||!podQueue.length||(billingOCR(t)&&podQueue.some(x=>!x.verified));};
- if(f.ocr){panel.querySelectorAll('input:not([type=checkbox])').forEach(x=>x.oninput=()=>{if(x.type!=="date"){const a=x.selectionStart,b=x.selectionEnd;x.value=x.value.toUpperCase();if(a!==null)x.setSelectionRange(a,b)}f.ocr[x.id.replace(`ocr_${podSelected}_`,'')]=x.value;f.verified=false;$('podReviewConfirm').checked=false;update()});$('podReviewConfirm').onchange=e=>{f.verified=e.target.checked;update()};attachVehicleLookup($(`ocr_${podSelected}_VEHICLE`),t)}update();
+ if(f.ocr){panel.querySelectorAll('input:not([type=checkbox])').forEach(x=>x.oninput=()=>{if(x.type!=="date"){const a=x.selectionStart,b=x.selectionEnd;x.value=x.value.toUpperCase();if(a!==null)x.setSelectionRange(a,b)}f.ocr[x.id.replace(`ocr_${podSelected}_`,'')]=x.value;f.verified=false;$('podReviewConfirm').checked=false;update()});$('podReviewConfirm').onchange=e=>{f.verified=e.target.checked;update()};attachVehicleLookup($(`ocr_${podSelected}_VEHICLE`),t);
+ const invoice=$(`ocr_${podSelected}_INVOICE_NO`);const invoiceHost=invoice.parentElement;invoice.type='hidden';const list=document.createElement('div');invoiceHost.append(list);const add=document.createElement('button');add.type='button';add.className='btn';add.textContent='+ Add Invoice';invoiceHost.append(add);let numbers=String(f.ocr.INVOICE_NO||'').split(/[,;\n]+/).map(x=>x.trim()).filter(Boolean);if(!numbers.length)numbers=[''];
+ const sync=()=>{invoice.value=numbers.map(x=>x.trim()).filter(Boolean).join(', ');invoice.dispatchEvent(new Event('input'));};
+ const draw=()=>{list.replaceChildren();numbers.forEach((v,i)=>{const row=document.createElement('div');row.style.cssText='display:flex;gap:5px;margin-bottom:5px';const input=document.createElement('input');input.value=v;input.placeholder='Invoice number';input.oninput=()=>{numbers[i]=input.value.toUpperCase();sync()};const del=document.createElement('button');del.type='button';del.className='btn';del.textContent='×';del.onclick=()=>{numbers.splice(i,1);if(!numbers.length)numbers.push('');sync();draw()};row.append(input,del);list.append(row)})};add.onclick=()=>{numbers.push('');draw();list.lastElementChild.firstElementChild.focus()};draw();
+ const more=document.createElement('button');more.type='button';more.className='btn green';more.style.cssText='margin:8px;min-height:34px';more.textContent='+ Add POD Entry (same PDF)';panel.querySelector('.pod-review-fields').append(more);more.onclick=()=>{if(ocrBusy||podSaving)return;if(podPaths(t).length+podQueue.length>=100)return alert('Maximum 100 POD entries per trip');const source=f.sharedSource||f;const first=podQueue.find(x=>(x.sharedSource||x)===source)||f;const copy=new File([source],source.name,{type:source.type});copy.sharedSource=source;copy.pageRange=source.pageRange;copy.ocr={...first.ocr};for(const k of ['LR_NUMBER','INVOICE_NO','QTY','WEIGHT','PACKING_DAMAGE_QTY','SHORT_QTY'])copy.ocr[k]='';copy.verified=false;podQueue.push(copy);podSelected=podQueue.length-1;renderPODQueue()};
+ }update();
  }else $('podSaveAll').disabled=true;
 }
 let ocrBusy=false, podSaving=false;
@@ -690,7 +708,7 @@ async function savePODDocument(e){
  if(ocrBusy||podSaving)return false;
  if(!t||!podQueue.length){alert("Please add a POD first.");return false}
  if(podPaths(t).length+podQueue.length>100){alert("Maximum 100 PODs per trip.");return false}
- if(billingOCR(t)){const seen=new Set();for(const f of podQueue){if(!f.verified||!f.ocr?.LR_NUMBER||!f.ocr?.QTY||!f.ocr?.VEHICLE){alert("Verify each POD, LR, vehicle and quantity first.");return false}if(f.ocr.VEHICLE.replace(/[^a-z0-9]/gi,'').toUpperCase()!==String(tripTruck(t)?.truck_number||'').replace(/[^a-z0-9]/gi,'').toUpperCase()){alert("Vehicle mismatch");return false}for(const [k,v] of Object.entries(f.ocr)){if(/[\[\]\r\n]/.test(v)||v.length>1500||(['QTY','SHORT_QTY','PACKING_DAMAGE_QTY'].includes(k)&&v!==''&&!/^\d+$/.test(v))){alert("Invalid OCR field: "+k);return false}}const lr=f.ocr.LR_NUMBER.trim().toUpperCase();if(seen.has(lr)){alert("Duplicate LR in selection");return false}seen.add(lr)}}
+ if(billingOCR(t)){const seen=new Set();for(const f of podQueue){if(!f.verified||!f.ocr?.LR_NUMBER||!f.ocr?.QTY||!f.ocr?.VEHICLE){alert("Verify each POD, LR, vehicle and quantity first.");return false}if(f.ocr.VEHICLE.replace(/[^a-z0-9]/gi,'').toUpperCase()!==String(tripTruck(t)?.truck_number||'').replace(/[^a-z0-9]/gi,'').toUpperCase()){alert("Vehicle mismatch");return false}for(const [k,v] of Object.entries(f.ocr)){if(/[\[\]\r\n]/.test(v)||v.length>1500||(['QTY','SHORT_QTY','PACKING_DAMAGE_QTY'].includes(k)&&v!==''&&!/^\d+$/.test(v))){alert("Invalid OCR field: "+k);return false}}const invoices=String(f.ocr.INVOICE_NO||'').split(',').map(x=>x.trim()).filter(Boolean);if(new Set(invoices).size!==invoices.length){alert("Duplicate invoice number in POD");return false}const lr=f.ocr.LR_NUMBER.trim().toUpperCase();if(seen.has(lr)){alert("Duplicate LR in selection");return false}seen.add(lr)}}
  const btn=$("podSaveAll");btn.disabled=true;podSaving=true;
  const uploaded=[];let committed=false;
  try{
@@ -703,13 +721,14 @@ async function savePODDocument(e){
   const slots=keys.filter(k=>!getNote(notes,k));
   if(slots.length<podQueue.length)throw new Error("POD slots changed. Refresh and try again.");
   if(billingOCR(t)){const existing=new Set(documentGroups({notes}).map(d=>clean(d.values.LR_NUMBER).toUpperCase()).filter(Boolean));if(podQueue.some(f=>existing.has(clean(f.ocr.LR_NUMBER).toUpperCase())))throw Error("LR already uploaded. Existing document remains safe; use original combined PDF for initial upload.");}
+  const sharedUploads=new Map();
   for(let i=0;i<podQueue.length;i++){
-   let file=podQueue[i];if(billingOCR(t)){const original=file;file=new File([await mergeQueuedPDF([original])],namedPOD(t,original.ocr.LR_NUMBER),{type:"application/pdf"});file.ocr=original.ocr;}$("podUploadNote").textContent=`Uploading ${i+1}/${podQueue.length}: ${file.name}`;
-   const path=`${t._market?"market/":""}${tripId}/${Date.now()}-${i}-${Math.random().toString(36).slice(2,10)}-${safeName(file.name)}`;
-   const up=await S.storage.from("pod-documents").upload(path,file,{cacheControl:"3600",upsert:false,contentType:file.type||undefined});
-   if(up.error)throw up.error;
-   uploaded.push(up.data?.path||path);
-   notes=putNote(notes,slots[i],uploaded[i]);
+   const source=podQueue[i].sharedSource||podQueue[i];
+   let file=podQueue[i];if(billingOCR(t)&&!sharedUploads.has(source)){const original=file;file=new File([await mergeQueuedPDF([original])],namedPOD(t,original.ocr.LR_NUMBER),{type:"application/pdf"});file.ocr=original.ocr;}$("podUploadNote").textContent=`Uploading ${i+1}/${podQueue.length}: ${file.name}`;
+   let savedPath=sharedUploads.get(source);
+   if(!savedPath){const path=`${t._market?"market/":""}${tripId}/${Date.now()}-${i}-${Math.random().toString(36).slice(2,10)}-${safeName(file.name)}`;
+   const up=await S.storage.from("pod-documents").upload(path,file,{cacheControl:"3600",upsert:false,contentType:file.type||undefined});if(up.error)throw up.error;savedPath=up.data?.path||path;uploaded.push(savedPath);sharedUploads.set(source,savedPath);}
+   notes=putNote(notes,slots[i],savedPath);
    if(file.ocr){const slot=keys.indexOf(slots[i])+1;for(const [k,v] of Object.entries(file.ocr)){if(!v)continue;notes=putNote(notes,`POD_${k}_DOC_${slot}`,String(v).trim().toUpperCase());if(!getNote(notes,`POD_${k}`))notes=putNote(notes,`POD_${k}`,String(v).trim().toUpperCase());} }
   }
   if(transporterParty(t))notes=putNote(notes,"POD_LR_NUMBER",transportRef(t));
@@ -757,7 +776,7 @@ function downloadPDFBlob(blob,name){const url=URL.createObjectURL(blob);const a=
 async function combinedPODs(id,preview=false,slot=null,singleIndex=null){
  const t=trips.find(x=>String(x.id)===String(id));if(!t)return;
  const group=slot===null?null:documentGroups(t).find(d=>d.slot===slot);
- const paths=singleIndex!==null?[podPaths(t)[singleIndex]].filter(Boolean):slot===null?podPaths(t):group?.paths||[];
+ const paths=[...new Set(singleIndex!==null?[podPaths(t)[singleIndex]].filter(Boolean):slot===null?podPaths(t):group?.paths||[])];
  if(!paths.length){alert('No POD documents found.');return;}
  const name=namedPOD(t,group?.values.LR_NUMBER||displayLRNumber(t));
  const session=preview?openPODPreview(`POD Preview · ${tripTruck(t)?.truck_number||''} · ${group?.values.LR_NUMBER||t.trip_number||''}`):null;
