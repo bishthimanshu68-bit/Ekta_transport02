@@ -1067,7 +1067,7 @@ function displayedRowsModel(){const d=selectedTrackingDate();return d===today()?
 // Never reopen an older trip while a newer program exists.
 function lastCompletedTripForUndo(truckId){
  if(activeTrip(truckId))return null;
- const all=trips.filter(t=>String(t.truck_id)===String(truckId))
+ const all=trips.filter(t=>String(t.truck_id)===String(truckId)&&clean(t.trip_status).toLowerCase()!=="cancelled")
   .sort((a,b)=>new Date(b.created_at||0)-new Date(a.created_at||0));
  const latest=all[0];
  return latest&&clean(latest.trip_status).toLowerCase()==="completed"&&statusOf(latest)==="EMPTY"?latest:null;
