@@ -925,10 +925,16 @@ body.theme-dark .ekta-global-search input{color:#e7eef8!important}body.theme-dar
 body.theme-dark .ekta-map-empty-box{background:rgba(17,28,46,.94);border-color:#304158}body.theme-dark .ekta-map-empty-box strong{color:#dce8f6}body.theme-dark .ekta-map-empty-box span{color:#91a3ba}
 @media(max-width:1100px){.ekta-key-hint{display:none}.ekta-main-grid{grid-template-columns:1.4fr 1fr}.ekta-main-grid .ekta-card:last-child{grid-column:1/-1}}
 
+
+.ekta-dashboard{font-family:Inter,system-ui,sans-serif;background:transparent;--ec-ink:#172b49}.ekta-dashboard-header{margin:0 0 12px}.ekta-welcome-title{font-size:20px}.ec-toolbar{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:15px 18px;background:linear-gradient(110deg,#172b55,#354caa 65%,#087e91);color:white;border-radius:15px;margin-bottom:15px;box-shadow:0 8px 24px #243b7020}.ec-toolbar strong{display:block;font-size:22px;letter-spacing:-.5px}.ec-toolbar small{display:block;color:#dbe8ff;font-size:11px}.ec-eyebrow{font-size:9px;letter-spacing:1.5px;color:#c5d8ff}.ec-tools{display:flex;gap:8px;flex-wrap:wrap}.ec-tools button,.ec-link{border:1px solid #ffffff55;border-radius:9px;padding:9px 12px;background:#ffffff20;color:white;font-weight:700;cursor:pointer}.ec-link{display:block;margin:12px auto 0;background:#435bd2;color:white}.ec-section{display:flex;justify-content:space-between;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.7px;margin:12px 0 8px}.ec-section small{font-weight:500;text-transform:none;letter-spacing:0;color:#71829b}.ekta-summary-grid{gap:12px}.ekta-summary-card{min-height:105px;border:0;padding:14px;border-radius:14px;box-shadow:0 6px 15px #243b701a;background:linear-gradient(135deg,#284dc1,#4c85e9)!important;color:white!important}.ekta-summary-card:nth-child(2){background:linear-gradient(135deg,#087b6c,#16ac92)!important}.ekta-summary-card:nth-child(3){background:linear-gradient(135deg,#a55b12,#df982d)!important}.ekta-summary-card:nth-child(4){background:linear-gradient(135deg,#6339a8,#9870d9)!important}.ekta-summary-card:nth-child(5){background:linear-gradient(135deg,#a82d50,#dc6680)!important}.ekta-summary-card *{color:white!important}.ekta-summary-icon{background:#ffffff25!important;width:34px;height:34px}.ekta-summary-label{font-size:11px}.ekta-summary-value{font-size:27px}.ekta-summary-bottom{font-size:10px}.ekta-main-grid{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}.ekta-main-grid>.ekta-card:first-child{grid-column:1/-1}.ekta-main-grid>.ekta-card:last-child{grid-column:auto}.ekta-map-area{height:64px;min-height:0}.ekta-map-area.ec-map-open{height:300px}.ekta-card{border:1px solid #dce5f1;box-shadow:0 5px 18px #233d7010}.ekta-card-header{height:46px;background:linear-gradient(100deg,#f1f5ff,#fff)}.ekta-card-title{font-size:13px}.ekta-analytics-body{min-height:160px}.ekta-bottom-grid{gap:12px}.ekta-empty{min-height:125px}.ekta-main-grid .ekta-card{min-height:0}.ekta-main-grid .ekta-card:not(:first-child){max-height:360px;overflow:auto}#ektaBI{width:min(1050px,94vw);max-height:88vh;overflow:auto;border:0;border-radius:16px;padding:16px;background:#f4f7fc;box-shadow:0 20px 80px #12264b66}#ektaBI::backdrop{background:#10243c99}#ektaBI .bihero{display:flex;align-items:center;justify-content:space-between;padding:12px 16px}#ektaBI .bihero h2{font-size:18px;margin:0}#ektaBI .bifilters{margin:8px 0}#ektaBI .bipanel{margin-top:8px}#ektaBI .bikpi{min-height:75px}body.theme-dark .ekta-card-header{background:#18283e}@media(max-width:900px){.ekta-summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ec-toolbar{flex-wrap:wrap}.ekta-main-grid,.ekta-bottom-grid{grid-template-columns:1fr}.ekta-main-grid>.ekta-card:last-child{grid-column:auto}}
 </style>
 
 
+<style>
+.ec-request-header{display:flex;align-items:center;gap:18px}.ec-request-wrap{position:relative}#ecRequestBell{position:relative;width:42px;height:42px;border:1px solid #dbe5f1;border-radius:12px;background:#fff;color:#315ca7;font-size:19px;cursor:pointer}#ecRequestCount{position:absolute;right:-6px;top:-7px;background:#cf3853;color:white;border:2px solid white;border-radius:20px;min-width:21px;padding:2px 4px;font-size:10px;font-weight:800}#ecRequestPanel{position:absolute;right:0;top:52px;width:min(440px,85vw);z-index:1000;background:white;box-shadow:0 16px 48px #142b4950;border-radius:14px;overflow:hidden}#ecRequestPanel[hidden]{display:none!important}#ecRequestPanel .ekta-action-list{max-height:min(55vh,440px);overflow:auto}#ecRequestPanel .ekta-empty{min-height:100px!important}.ec-request-all{display:block;width:100%;padding:12px;border:0;border-top:1px solid #dbe5f1;background:#f4f7fc;color:#315ca7;font-weight:700;cursor:pointer}.ekta-main-grid>#ecControl{grid-column:1/-1!important}body.theme-dark #ecRequestBell,body.theme-dark #ecRequestPanel{background:#18283e;color:#eef5ff}@media(max-width:560px){#ecRequestPanel{right:auto;left:0;width:min(400px,85vw)}}
+</style>
 <div class="ekta-dashboard">
+
 
     <!-- =====================================================
          HEADER
@@ -946,6 +952,15 @@ body.theme-dark .ekta-map-empty-box{background:rgba(17,28,46,.94);border-color:#
             </p>
         </div>
 
+        <div class="ec-request-header">
+          <div id="ecRequestWrap" class="ec-request-wrap">
+            <button type="button" id="ecRequestBell" aria-label="Driver App Requests" aria-expanded="false" aria-controls="ecRequestPanel" title="Driver App Requests"><i class="fa-solid fa-bell" aria-hidden="true"></i><span id="ecRequestCount" aria-live="polite">…</span></button>
+            <div id="ecRequestPanel" class="ekta-card" hidden>
+              <div class="ekta-card-header"><div class="ekta-card-title">Driver App Requests</div><button type="button" class="ekta-view-all" id="ecRequestClose" aria-label="Close requests">✕</button></div>
+              <div id="ektaPendingActions" class="ekta-action-list">Loading requests…</div>
+              <button type="button" class="ec-request-all" onclick="window.loadModule &amp;&amp; window.loadModule('driver-app-requests.html')">View All Requests →</button>
+            </div>
+          </div>
         <div class="ekta-date-box">
             <div class="ekta-date" id="ektaCurrentDate">
                 Loading date...
@@ -955,17 +970,12 @@ body.theme-dark .ekta-map-empty-box{background:rgba(17,28,46,.94);border-color:#
                 Loading time...
             </div>
         </div>
+        </div>
 
     </div>
 
-    <div class="ekta-commandbar">
-        <label class="ekta-global-search" aria-label="Dashboard search">
-            <i class="fa-solid fa-magnifying-glass"></i>
-            <input id="ektaDashboardSearch" type="search" placeholder="Search trucks, trips, requests, parties..." autocomplete="off">
-        </label>
-    </div>
-
-
+<div class="ec-toolbar"><div><span class="ec-eyebrow">BUSINESS INTELLIGENCE / OWNER</span><strong>Business Command Centre</strong><small>Fleet, billing and operational control</small></div><div class="ec-tools"><button type="button" id="ecParty"><i class="fa-solid fa-chart-column"></i> Party analysis</button><button type="button" id="ecBillingPayment"><i class="fa-solid fa-wallet"></i> Billing Party Payment</button><button type="button" id="ecTransportPayment"><i class="fa-solid fa-truck"></i> Transporter Payment</button></div></div>
+<div class="ec-section"><span>01 / Fleet &amp; business overview</span><small>Existing operational data</small></div>
     <!-- =====================================================
          SUMMARY CARDS
          ===================================================== -->
@@ -1165,126 +1175,8 @@ body.theme-dark .ekta-map-empty-box{background:rgba(17,28,46,.94);border-color:#
     <div class="ekta-main-grid">
 
 
-        <!-- =================================================
-             FLEET LIVE LOCATION
-             ================================================= -->
-
-        <div class="ekta-card">
-
-            <div class="ekta-card-header">
-
-                <div class="ekta-card-title">
-                    <i class="fa-solid fa-location-dot"></i>
-                    Fleet Live Location
-                </div>
-
-                <button
-                    type="button"
-                    class="ekta-view-all"
-                    onclick="window.loadModule && window.loadModule('tracking.html')"
-                >
-                    View All
-                </button>
-
-            </div>
-
-            <div class="ekta-map-area" id="ektaDashboardMapArea">
-                <div id="ektaDashboardLiveMap" class="ekta-live-map" aria-label="Fleet live location map"></div>
-                <div class="ekta-map-empty" id="ektaDashboardMapState">
-                    <div class="ekta-map-empty-box">
-                        <i class="fa-solid fa-location-crosshairs"></i>
-                        <strong>Loading live fleet map...</strong>
-                        <span>Live truck positions</span>
-                    </div>
-                </div>
-            </div>
-
-        </div>
-
-
-        <!-- =================================================
-             RECENT TRIPS
-             ================================================= -->
-
-        <div class="ekta-card">
-
-            <div class="ekta-card-header">
-
-                <div class="ekta-card-title">
-                    <i class="fa-solid fa-road"></i>
-                    Recent Trips
-                </div>
-
-                <button
-                    type="button"
-                    class="ekta-view-all"
-                    onclick="window.loadModule && window.loadModule('pod.html')"
-                >
-                    View All
-                </button>
-
-            </div>
-
-            <div
-                id="ektaRecentTripsContainer"
-                class="ekta-trips-wrap"
-            >
-
-                <div class="ekta-loading">
-                    <i class="fa-solid fa-circle-notch fa-spin"></i>
-                    Loading trips...
-                </div>
-
-            </div>
-
-        </div>
-
-
-        <!-- =================================================
-             PENDING ACTIONS
-             ================================================= -->
-
-        <div class="ekta-card">
-
-            <div class="ekta-card-header">
-
-                <div class="ekta-card-title">
-                    <i class="fa-solid fa-bell"></i>
-                    Pending Actions
-                </div>
-
-                <button
-                    type="button"
-                    class="ekta-view-all"
-                >
-                    View All
-                </button>
-
-            </div>
-
-            <div
-                id="ektaPendingActions"
-                class="ekta-action-list"
-            >
-
-                <div class="ekta-empty" style="min-height:210px;">
-                    <div class="ekta-empty-icon">
-                        <i class="fa-solid fa-circle-check"></i>
-                    </div>
-
-                    <div class="ekta-empty-title">
-                        No pending data
-                    </div>
-
-                    <div class="ekta-empty-text">
-                        Pending actions will appear automatically
-                        when the relevant modules are connected.
-                    </div>
-                </div>
-
-            </div>
-
-        </div>
+<div class="ekta-card" id="ecControl"><div class="ekta-card-header"><div class="ekta-card-title">Business Control Centre</div><small>Live reports on demand</small></div><div class="ec-control-grid"><button type="button" id="ecGpsOpen" style="--accent:#1675b7"><strong>Live GPS Tracking</strong><span>Fleet map / vehicle search</span><small>Open map →</small></button>
+<button type="button" data-control="bank" style="--accent:#2563eb"><strong>Bank payments</strong><span>Money received / paid</span><small>Open report →</small></button><button type="button" data-control="vendor" style="--accent:#be185d"><strong>Vendor outstanding</strong><span>Bills, paid and payable</span><small>Open report →</small></button><button type="button" data-control="stock" style="--accent:#078779"><strong>Stock & inventory</strong><span>Inward, issued, available</span><small>Open report →</small></button><button type="button" data-control="pod" style="--accent:#b45309"><strong>POD & billing</strong><span>Missing POD / issued invoices</span><small>Open report →</small></button><button type="button" data-control="repair" style="--accent:#7045bd"><strong>Vehicle expenses</strong><span>Repair and service register</span><small>Open report →</small></button><button type="button" data-control="reminder" style="--accent:#087c99"><strong>Reminders</strong><span>Set date and repeat interval</span><small>Open report →</small></button></div></div>
 
     </div>
 
@@ -1547,12 +1439,11 @@ body.theme-dark .ekta-map-empty-box{background:rgba(17,28,46,.94);border-color:#
                     </div>
 
                     <div class="ekta-empty-title">
-                        No party data yet
+                        Loading monthly party summary…
                     </div>
 
                     <div class="ekta-empty-text">
-                        Top parties will appear here automatically
-                        when party billing data is available.
+                        Monthly loaded trips and freight. <button type="button" id="ecParty2" class="ec-link">Open analysis →</button>
                     </div>
                 </div>
 
@@ -1569,6 +1460,12 @@ body.theme-dark .ekta-map-empty-box{background:rgba(17,28,46,.94);border-color:#
      DASHBOARD HOME JAVASCRIPT
      ========================================================= -->
 
+<dialog id="ektaBI" aria-label="Party business report">
+<style>
+#ektaBI{font:inherit;color:#172b48}#ektaBI .bihero{background:linear-gradient(115deg,#243b85,#535bd2,#168ca7);color:white;border-radius:16px;padding:20px;box-shadow:0 8px 22px #253b8520}#ektaBI h2{font-size:24px;font-weight:800;margin:0 0 5px}#ektaBI .bifilters{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}#ektaBI input,#ektaBI select,#ektaBI button{border:1px solid #d5deed;border-radius:8px;padding:9px 12px;background:white;color:#233653;font:inherit}#ektaBI button{cursor:pointer;font-weight:700}#ektaBI button.primary{background:#435bd2;color:white;border-color:#435bd2}#ektaBI .bigrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}#ektaBI .bikpi{color:white;text-align:left;border:0;padding:16px;background:linear-gradient(120deg,#375bd5,#6098ed);min-height:92px}#ektaBI .bikpi:nth-child(2){background:linear-gradient(120deg,#078b76,#16b49d)}#ektaBI .bikpi:nth-child(3){background:linear-gradient(120deg,#7043c6,#a274e4)}#ektaBI .bikpi:nth-child(4){background:linear-gradient(120deg,#b96b17,#eaa43a)}#ektaBI .bikpi strong{display:block;font-size:27px;margin-top:7px}#ektaBI .bipanel{background:white;border:1px solid #dce4ef;border-radius:12px;padding:14px;margin-top:12px}#ektaBI table{border-collapse:collapse;width:100%;font-size:12px}#ektaBI th,#ektaBI td{padding:9px;border-bottom:1px solid #e8edf5;text-align:left;white-space:nowrap}#ektaBI th{background:#eef3fc}#ektaBI .biscroll{overflow:auto;max-height:350px}#ektaBI .bistatus{font-size:12px;margin:8px 0}#ektaBI .bierror{color:#b42318}#ektaBI button:disabled{opacity:.6;cursor:wait}
+</style>
+<div class="bihero"><h2>Party & Transporter Analysis</h2><button type="button" id="biClose" aria-label="Close report">×</button></div>
+<div class="bipanel"><b>Party-wise Business Analysis</b><div class="bifilters" id="biPeriods"><button type="button" data-period="all">All Time</button><button data-period="today">Today</button><button data-period="yesterday">Yesterday</button><button data-period="week">This Week</button><button data-period="month">This Month</button></div><form id="biFilters" class="bifilters"><label>From <input type="date" id="biFrom"></label><label>To <input type="date" id="biTo"></label><div class="biPartySearch"><input id="biCode" placeholder="Search by Party Code" autocomplete="off" aria-label="Party code"><input id="biName" placeholder="Search by Party Name / Branch" autocomplete="off" aria-label="Party name"><button type="button" id="biClear">All parties</button><div id="biMatches"></div><small id="biSelected">All parties</small></div><button class="primary">View report</button></form><div id="biStatus" class="bistatus" role="status">All Time by default. Select dates if needed, then View report.</div><div class="bigrid"><button class="bikpi" data-detail="all">Loaded trips<strong id="biTrips">—</strong></button><button class="bikpi" data-detail="ready">POD received / verified<strong id="biReady">—</strong></button><button class="bikpi" data-detail="pending">POD pending<strong id="biPending">—</strong></button></div><div class="biscroll" id="biBranches"></div><div class="biscroll" id="biDetails"></div></div><style>#ektaBI .bihero{display:flex;align-items:center;justify-content:space-between;padding:12px 16px}#ektaBI .bihero h2{font-size:18px;margin:0}#ektaBI .bifilters{margin:8px 0}</style></dialog>
 <script>
 
 (function () {
@@ -2865,6 +2762,21 @@ body.theme-dark .ekta-map-empty-box{background:rgba(17,28,46,.94);border-color:#
         }
     };
 
+    function setRequestCount(count,partial=false){
+        const badge=document.getElementById("ecRequestCount");
+        if(badge){badge.textContent=count===null?"!":String(count)+(partial?"+":"");badge.title=partial?"Some requests could not be loaded":"Pending driver requests";}
+    }
+    function initRequestBell(){
+        const wrap=document.getElementById("ecRequestWrap"),bell=document.getElementById("ecRequestBell"),panel=document.getElementById("ecRequestPanel");
+        if(!wrap||!bell||!panel)return;
+        const close=()=>{panel.hidden=true;bell.setAttribute("aria-expanded","false");};
+        bell.onclick=()=>{panel.hidden=!panel.hidden;bell.setAttribute("aria-expanded",String(!panel.hidden));};
+        document.getElementById("ecRequestClose").onclick=close;
+        wrap.addEventListener("focusout",e=>{if(e.relatedTarget&&!wrap.contains(e.relatedTarget))close();});
+        const outside=e=>{if(!wrap.isConnected){document.removeEventListener("pointerdown",outside);return;}if(!wrap.contains(e.target))close();};
+        document.addEventListener("pointerdown",outside);
+        wrap.addEventListener("keydown",e=>{if(e.key==="Escape"){close();bell.focus();}});
+    }
     async function refreshDriverPendingRequests() {
         const container=document.getElementById("ektaPendingActions");
         if(!container)return;
@@ -2876,11 +2788,13 @@ body.theme-dark .ekta-map-empty-box{background:rgba(17,28,46,.94);border-color:#
         if(!statusOk)console.error("[DASHBOARD HOME] Status requests failed:",statusResult.reason);
         if(!programOk)console.error("[DASHBOARD HOME] Program requests failed:",programResult.reason);
         if(!statusOk&&!programOk){
+            setRequestCount(null,true);
             container.innerHTML='<div class="ekta-pending-error">Pending requests could not be loaded. Check Supabase permissions.</div>';
             return;
         }
         const status=statusOk?statusResult.value:[];
         const programs=programOk?programResult.value:[];
+        setRequestCount(status.length+programs.length,!statusOk||!programOk);
         // Preserve existing status-request card and Approve RPC behavior.
         renderDriverPendingRequests(status);
         const statusHtml=status.length?container.innerHTML:"";
@@ -2970,15 +2884,20 @@ body.theme-dark .ekta-map-empty-box{background:rgba(17,28,46,.94);border-color:#
         const byVehicle = new Map();
         // Match Live Tracking: query latest GPS row for each fleet vehicle,
         // not the first 500 historical rows across all vehicles.
-        const jobs = fleet.filter(t=>t.truck_number).map(async t => {
+        const targets = fleet.filter(t=>t.truck_number);
+        const fetchOne = async t => {
             const r = await client.from("gps_locations")
                 .select("vehicle_number,latitude,longitude,recorded_at")
                 .eq("vehicle_number",String(t.truck_number).trim().toUpperCase())
                 .order("recorded_at",{ascending:false}).limit(1);
             if (r.error) return {error:r.error,truck:t};
             return {truck:t,row:r.data?.[0]};
-        });
-        const results = await Promise.all(jobs);
+        };
+        const results=[];
+        for(let i=0;i<targets.length;i+=6){
+            if(!document.getElementById("ecGps")?.open) return [];
+            results.push(...await Promise.all(targets.slice(i,i+6).map(fetchOne)));
+        }
         let gpsFailure = null;
         for(const item of results){
             if(item.error){gpsFailure=item.error;continue;}
@@ -3060,7 +2979,12 @@ body.theme-dark .ekta-map-empty-box{background:rgba(17,28,46,.94);border-color:#
         return window.__ektaDashboardMapsPromise;
     }
 
+    let gpsGeneration=0;
     async function renderDashboardLiveMap() {
+        const generation=++gpsGeneration;
+        const dialog=document.getElementById("ecGps");
+        const search=document.getElementById("ecGpsSearch"), list=document.getElementById("ecGpsList"), info=document.getElementById("ecGpsInfo");
+        info.textContent="Loading latest locations…"; list.replaceChildren(); search.oninput=null;
         const canvas=document.getElementById("ektaDashboardLiveMap");
         const state=document.getElementById("ektaDashboardMapState");
         if(!canvas)return;
@@ -3073,11 +2997,11 @@ body.theme-dark .ekta-map-empty-box{background:rgba(17,28,46,.94);border-color:#
         };
         try{
             const [maps,rows]=await Promise.all([loadDashboardGoogleMaps(),loadDashboardLocations()]);
-            if(!canvas.isConnected)return;
+            if(!canvas.isConnected||!dialog.open||generation!==gpsGeneration)return;
             const india={lat:22.75,lng:79.1};
             const map=new maps.Map(canvas,{center:india,zoom:5,mapTypeControl:false,
                 streetViewControl:false,fullscreenControl:true,gestureHandling:"cooperative"});
-            if(!rows.length){showState("No GPS locations available","Truck positions will appear when GPS data is received.");return;}
+            if(!rows.length){info.textContent="No locations available";showState("No GPS locations available","Truck positions will appear when GPS data is received.");return;}
             if(state)state.style.display="none";
             const bounds=new maps.LatLngBounds();
             const escapeXml=value=>String(value||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&apos;"}[c]));
@@ -3111,13 +3035,38 @@ body.theme-dark .ekta-map-empty-box{background:rgba(17,28,46,.94);border-color:#
                 const expanded=map.getZoom()>=7;
                 for(const item of markers)item.marker.setIcon(markerIcon(item.row,expanded));
             });
-            if(rows.length===1){map.setCenter(bounds.getCenter());map.setZoom(10);}
-            else map.fitBounds(bounds,32);
+            const normalize=v=>String(v||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
+            let selected=null;
+            function filter(){
+                const q=normalize(search.value);
+                const matches=markers.filter(({row})=>{const v=normalize(row.truck_number);return !q||(/^\d{1,4}$/.test(q)?v.slice(-4).startsWith(q):v.includes(q));});
+                const visible=selected?matches.filter(x=>x===selected):matches;
+                const bounds=new maps.LatLngBounds();
+                markers.forEach(x=>{const show=visible.includes(x);x.marker.setMap(show?map:null);if(show)bounds.extend(x.marker.getPosition());});
+                list.replaceChildren();
+                if(q&&!selected)matches.forEach(x=>{const b=document.createElement("button");b.type="button";b.textContent=x.row.truck_number;b.setAttribute("aria-pressed",String(selected===x));b.onclick=()=>{selected=x;search.value=x.row.truck_number;filter();};list.append(b);});
+                info.textContent=selected?`${selected.row.truck_number} · ${selected.row.driver_name||"Driver unavailable"} · Last update: ${selected.row.recorded_at?new Date(selected.row.recorded_at).toLocaleString("en-IN"):"Unavailable"} · ${selected.row.latitude.toFixed(5)}, ${selected.row.longitude.toFixed(5)}`:`${visible.length} of ${rows.length} vehicles with available locations`;
+                if(visible.length===1){map.setCenter(bounds.getCenter());map.setZoom(11);}else if(visible.length)map.fitBounds(bounds,32);
+            }
+            search.oninput=()=>{selected=null;filter();};
+            markers.forEach(x=>x.marker.addListener("click",()=>{selected=x;search.value=x.row.truck_number;filter();}));
+            document.getElementById("ecGpsClear").onclick=()=>{search.value="";selected=null;filter();};
+            filter();
+
         }catch(error){
             console.warn("[DASHBOARD HOME] Live map unavailable:",error);
-            showState("Live map unavailable",error?.message||"Please verify GPS and Maps access.");
+            if(dialog.open&&generation===gpsGeneration){info.textContent="Unable to load GPS map";showState("Live map unavailable",error?.message||"Please verify GPS and Maps access.");}
         }
     }
+
+    document.getElementById("ecGpsOpen")?.addEventListener("click",()=>{
+        const d=document.getElementById("ecGps");if(!d||d.open)return;
+        d.showModal();document.getElementById("ecGpsSearch").value="";
+        document.getElementById("ecGpsClose").onclick=()=>d.close();
+        document.getElementById("ecGpsRefresh").onclick=()=>renderDashboardLiveMap();
+        d.onclose=()=>{gpsGeneration++;document.getElementById("ecGpsSearch").oninput=null;document.getElementById("ecGpsList").replaceChildren();document.getElementById("ektaDashboardLiveMap").replaceChildren();};
+        renderDashboardLiveMap();
+    });
 
     function enableDashboardKeyboardScroll(){
         const host=document.getElementById("mainContentArea");
@@ -3151,6 +3100,7 @@ body.theme-dark .ekta-map-empty-box{background:rgba(17,28,46,.94);border-color:#
     async function startDashboardHome() {
 
         updateEktaDateTime();
+        initRequestBell();
 
         setInterval(
             updateEktaDateTime,
@@ -3159,7 +3109,7 @@ body.theme-dark .ekta-map-empty-box{background:rgba(17,28,46,.94);border-color:#
 
         loadOwnerName();
         enableDashboardKeyboardScroll();
-        enableDashboardSearch();
+
 
 
         try {
@@ -3229,9 +3179,7 @@ body.theme-dark .ekta-map-empty-box{background:rgba(17,28,46,.94);border-color:#
              * REAL TRIP DATA
              */
 
-            renderRecentTrips(
-                trips
-            );
+
 
             updateDashboardPODPending(trips);
 
@@ -3243,8 +3191,8 @@ body.theme-dark .ekta-map-empty-box{background:rgba(17,28,46,.94);border-color:#
             updateMonthlyRevenue(
                 trips
             );
+            if (window.ektaBottomAnalytics) window.ektaBottomAnalytics(fleet,trips);
 
-            await renderDashboardLiveMap();
 
 
         }
@@ -3312,3 +3260,57 @@ body.theme-dark .ekta-map-empty-box{background:rgba(17,28,46,.94);border-color:#
 })();
 
 </script>
+<script>(function(){'use strict';
+const root=document.getElementById('ektaBI');if(!root)return;const $=id=>root.querySelector('#'+id),db=()=>window.supabaseClient, norm=x=>String(x??'').trim().toLowerCase(), esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),tag=(s,k)=>String(s||'').match(new RegExp('\\[TRACKING:'+k+'=([^\\]]+)\\]','i'))?.[1]||'', day=x=>/^\d{4}-\d{2}-\d{2}/.test(String(x||''))?String(x).slice(0,10):'', fmt=d=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(d), shift=(d,n)=>new Date(Date.parse(d+'T12:00:00Z')+n*86400000), today=()=>fmt(new Date());
+let parties=[],trucks=new Map(),rows=[],busy=false,loaded=false;const alive=()=>root.isConnected;
+function period(p){if(p==='all'){$('biFrom').value=$('biTo').value='';return;}let t=today(),d=shift(t,0);$('biTo').value=t;$('biFrom').value=p==='month'?t.slice(0,7)+'-01':p==='week'?fmt(shift(t,-((d.getUTCDay()+6)%7))):p==='yesterday'?fmt(shift(t,-1)):t;if(p==='yesterday')$('biTo').value=$('biFrom').value;}
+for(const id of ['ecParty','ecParty2']){const b=document.getElementById(id);if(b)b.onclick=()=>{root.showModal();};}$('biClose').onclick=()=>root.close();period('all');root.querySelectorAll('[data-period]').forEach(b=>b.onclick=()=>period(b.dataset.period));
+async function pages(make){let out=[];for(let i=0;i<100;i++){let r=await make().order('id').range(i*500,i*500+499);if(r.error)throw r.error;out.push(...(r.data||[]));if((r.data||[]).length<500)return out;}throw Error('Report exceeds safe limit; select shorter dates.');}
+const baseCode=p=>String(p.party_code||'').trim().toUpperCase().split('__UNIT__')[0];
+async function masters(){if(loaded)return;if(!db())throw Error('Database not ready; retry.');let [p,t]=await Promise.all([pages(()=>db().from('parties').select('id,name,party_code,city,party_type')),pages(()=>db().from('trucks').select('id,truck_number'))]);if(!alive())return;parties=p;trucks=new Map(t.map(x=>[String(x.id),x.truck_number]));let groups=new Map();for(let x of p){let code=baseCode(x);if(code){let g=groups.get(code)||[];g.push(x);groups.set(code,g);}}loaded=true;}
+let selection='',selectionLabel='All parties';
+function matches(){selection='';selectionLabel='All parties';$('biSelected').textContent='Type to search or choose a matching party';let c=norm($('biCode').value),n=norm($('biName').value),box=$('biMatches');box.replaceChildren();if(!c&&!n){$('biSelected').textContent='All parties';return;}let found=parties.filter(p=>(!c||norm(p.party_code).startsWith(c))&&(!n||norm([p.name,p.city].join(' ')).includes(n)));let groups=new Map();found.forEach(p=>{let k=baseCode(p);if(k)groups.set(k,p)});function add(value,label){let b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>{selection=value;selectionLabel=label;$('biSelected').textContent=label;box.replaceChildren();};box.append(b);}for(let [k,p] of groups)add('group:'+k,k+' · '+p.name+' (all branches)');for(let p of found)add('id:'+p.id,[p.party_code,p.name,p.city].filter(Boolean).join(' · '));if(!found.length)box.textContent='No matching parties';}
+for(let id of ['biCode','biName'])$(id).oninput=()=>{matches();if(!loaded)masters().then(matches).catch(e=>$('biSelected').textContent=e.message)};
+$('biClear').onclick=()=>{$('biCode').value=$('biName').value='';matches()};
+const pod=t=>norm(tag(t.notes,'POD_STATUS')),sent=t=>norm(tag(t.notes,'POD_SENT'))==='yes',ready=t=>sent(t)&&['received','verified'].includes(pod(t)),pending=t=>sent(t)&&(!pod(t)||pod(t)==='pending'), pname=t=>{let p=parties.find(x=>String(x.id)===String(t.party_id));return p?[p.name,p.city].filter(Boolean).join(' · '):'Unknown party'}, vehicle=t=>trucks.get(String(t.truck_id))||'Unknown vehicle';
+function table(headers,body){return '<table><thead><tr>'+headers.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+body.map(r=>'<tr>'+r.map(x=>'<td title="'+esc(x)+'">'+esc(x)+'</td>').join('')+'</tr>').join('')+'</tbody></table>';}
+function details(kind){let list=kind==='ready'?rows.filter(ready):kind==='pending'?rows.filter(pending):rows;$('biDetails').innerHTML='<h3 style="margin:12px 0">'+esc(kind==='ready'?'POD received / verified':kind==='pending'?'POD pending':'Loaded trips')+'</h3>'+table(['Date','Vehicle','Party / branch','From','To','Status'],list.map(t=>[t.reportDate,vehicle(t),pname(t),t.loading_point||t.from_location,t.destination||t.to_location,t.trip_status]));}
+root.querySelectorAll('[data-detail]').forEach(b=>b.onclick=()=>{if(!busy&&$('biTrips').textContent!=='—')details(b.dataset.detail)});
+async function run(){if(busy)return;busy=true;root.querySelectorAll('button').forEach(b=>b.disabled=true);$('biStatus').className='bistatus';$('biStatus').textContent='Loading…';rows=[];for(let id of ['biTrips','biReady','biPending'])$(id).textContent='—';$('biBranches').innerHTML=$('biDetails').innerHTML='';try{await masters();if(!alive())return;let a=$('biFrom').value,b=$('biTo').value;if(a&&b&&a>b)throw Error('Invalid date range.');if(!selection&&(norm($('biCode').value)||norm($('biName').value)))throw Error('Please select a matching party or branch.');let sel=selection,ids=sel.startsWith('group:')?parties.filter(p=>baseCode(p)===sel.slice(6)).map(p=>p.id):sel.startsWith('id:')?[sel.slice(3)]:[];let cols='id,party_id,truck_id,loading_date,lr_date,trip_status,notes,loading_point,destination,from_location,to_location';let make=field=>()=>{let q=db().from('trips').select(cols);if(a)q=q.gte(field,a);if(b)q=q.lte(field,b);if(sel&&!ids.length)throw Error('No matching party records.');if(ids.length)q=q.in('party_id',ids);return q;};let [l,r]=!a&&!b?[await pages(make('loading_date')),[]]:await Promise.all([pages(make('loading_date')),pages(make('lr_date'))]);if(!alive())return;rows=[...new Map([...l,...r].map(t=>[String(t.id),t])).values()].map(t=>({...t,reportDate:day(t.loading_date)||day(t.lr_date)||day(tag(t.notes,'LOADING_DATE'))})).filter(t=>norm(t.trip_status)!=='cancelled'&&t.reportDate&&(!a||t.reportDate>=a)&&(!b||t.reportDate<=b)).sort((x,y)=>y.reportDate.localeCompare(x.reportDate));$('biTrips').textContent=rows.length;$('biReady').textContent=rows.filter(ready).length;$('biPending').textContent=rows.filter(pending).length;let groups=new Map();for(let t of rows){let k=String(t.party_id),g=groups.get(k)||[pname(t),0];g[1]++;groups.set(k,g);}$('biBranches').innerHTML=table(['Party / branch','Loaded trips'],[...groups.values()].sort((x,y)=>y[1]-x[1]).map(g=>[g[0],g[1]]));$('biStatus').textContent=selectionLabel+' · '+(a||b?(a||'Beginning')+' to '+(b||'Latest'):'All Time')+' · Loading date, LR date fallback · Cancelled excluded · Notes-only dates included in All Time; date-filtered reports use database date columns. POD figures are current status of selected trips, not receipt-date totals.';}catch(e){if(alive()){$('biStatus').className='bistatus bierror';$('biStatus').textContent=e.message||String(e);}}finally{busy=false;if(alive())root.querySelectorAll('button').forEach(b=>b.disabled=false);}}
+$('biFilters').onsubmit=e=>{e.preventDefault();run()};masters().catch(e=>{$('biStatus').textContent='Party list unavailable: '+e.message;});
+})();</script><style>.ec-control-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;padding:14px}.ec-control-grid button{background:linear-gradient(135deg,var(--accent),#263a65);color:white;text-align:left;border:0;border-radius:12px;padding:16px;cursor:pointer;display:grid;gap:8px}.ec-control-grid strong{font-size:16px}.ec-control-grid span,.ec-control-grid small{font-size:12px;color:#fff}#ecReport{width:min(1100px,94vw);max-height:85vh;border:0;border-radius:16px;padding:20px;color:#172b49;background:#fff}#ecReport::backdrop{background:#10243c99}#ecReport table{width:100%;border-collapse:collapse;font-size:13px}#ecReport td,#ecReport th{padding:9px;border-bottom:1px solid #dce5f1;text-align:left}#ecReport button{padding:9px 13px;border:0;border-radius:7px;background:#4059c8;color:white;cursor:pointer}#ecReport input{padding:8px;border:1px solid #cbd5e1;border-radius:6px}#ecReport .ec-totals{padding:15px;background:#eef4ff;margin:12px 0;font-weight:700}@media(max-width:700px){.ec-control-grid{grid-template-columns:1fr 1fr}}</style>
+<style>#ecGps{width:min(950px,94vw);max-height:90vh;border:0;border-radius:16px;padding:16px;background:white;color:#172b49}#ecGps::backdrop{background:#10243c99}#ecGps button{border:0;border-radius:7px;padding:9px 14px;background:#4059c8;color:white;cursor:pointer}#ecGps input{padding:10px;border:1px solid #cbd5e1;border-radius:7px;flex:1;min-width:100px}#ecGpsList{max-height:125px;overflow:auto;display:flex;flex-wrap:wrap;gap:6px;padding:8px 0}#ecGpsList:empty{display:none}#ecGpsList button{background:#eaf1fa;color:#172b49}#ecGpsList button[aria-pressed=true]{background:#4059c8;color:white}</style>
+<dialog id="ecGps"><div style="display:flex;align-items:center;justify-content:space-between"><h2>Live GPS Tracking</h2><button type="button" id="ecGpsClose" aria-label="Close report">×</button></div><div style="display:flex;gap:8px;flex-wrap:wrap"><input id="ecGpsSearch" placeholder="Type vehicle number (e.g. 4291)" autocomplete="off"><button type="button" id="ecGpsClear">All vehicles</button><button type="button" id="ecGpsRefresh">Refresh</button></div><div id="ecGpsList"></div><div id="ecGpsInfo" role="status" style="padding:8px 0"></div><div id="ektaDashboardLiveMap" style="height:min(400px,48vh);background:#eef5f8;border-radius:10px"></div><div id="ektaDashboardMapState" style="display:none;gap:8px;flex-direction:column;padding:8px"><strong></strong><span></span></div></dialog>
+<dialog id="ecReport"><div style="display:flex;justify-content:space-between;align-items:center"><h2 id="ecReportTitle"></h2><button id="ecReportClose" aria-label="Close report">×</button></div><div id="ecReportFilters"><div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0"><button type="button" data-range="all">All Time</button><button data-range="today">Today</button><button data-range="yesterday">Yesterday</button><button data-range="week">This Week</button><button data-range="month">This Month</button></div><label>From <input type="date" id="ecFrom"></label> <label>To <input type="date" id="ecTo"></label> <button id="ecRun">View report</button></div><div id="ecResult" aria-live="polite"></div></dialog>
+<script>(function(){const root=document.getElementById('ecControl'),d=document.getElementById('ecReport');if(!root||!d)return;const $=id=>d.querySelector('#'+id),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),n=v=>Number(v||0),money=v=>'₹'+n(v).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2}),day=v=>String(v||'').slice(0,10),today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),shift=(v,i)=>new Date(Date.parse(v+'T12:00:00Z')+i*86400000).toISOString().slice(0,10);let mode='',busy=false,bankChoice='';const table=(h,r)=>'<div style="overflow:auto"><table><thead><tr>'+h.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+r.map(row=>'<tr>'+row.map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>',summary=t=>'<div class="ec-totals">'+esc(t)+'</div>';function range(k){if(k==='all'){$('ecFrom').value=$('ecTo').value='';return;}let t=today();$('ecTo').value=k==='yesterday'?shift(t,-1):t;$('ecFrom').value=k==='month'?t.slice(0,7)+'-01':k==='week'?shift(t,-((new Date(t+'T12:00:00Z').getUTCDay()+6)%7)):$('ecTo').value}range('all');d.querySelectorAll('[data-range]').forEach(b=>b.onclick=()=>range(b.dataset.range));$('ecReportClose').onclick=()=>d.close();async function read(t,cols,filter=q=>q){let out=[];for(let i=0;i<100;i++){let r=await filter(window.supabaseClient.from(t).select(cols)).order('id').range(i*500,i*500+499);if(r.error)throw r.error;out.push(...r.data);if(r.data.length<500)return out}throw Error('Report exceeds safe limit');}const sum=(r,f)=>r.reduce((a,x)=>a+n(f(x)),0);async function run(){if(busy)return;busy=true;let a=$('ecFrom').value,b=$('ecTo').value,inside=v=>!!day(v)&&(!a||day(v)>=a)&&(!b||day(v)<=b),dated=f=>q=>{if(a)q=q.gte(f,a);if(b)q=q.lte(f,b);return q.not(f,'is',null)},until=f=>q=>b?q.lte(f,b):q;$('ecResult').textContent='Loading…';try{if(a&&b&&a>b)throw Error('Invalid date range');let html='';if(mode==='bank'){let [r,parties,drivers,trucks]=await Promise.all([read('account_transactions','id,transaction_date,bank_account_name,category,debit,credit,party_id,driver_id,truck_id,user_remark,bank_narration,posting_status',dated('transaction_date')),read('parties','id,name,city,party_code'),read('drivers','*'),read('trucks','id,truck_number')]);let pm=new Map(parties.map(x=>[String(x.id),x])),dm=new Map(drivers.map(x=>[String(x.id),x])),tm=new Map(trucks.map(x=>[String(x.id),x.truck_number]));function bankName(x){let p=pm.get(String(x.party_id)),dr=dm.get(String(x.driver_id)),person=String(x.user_remark||'').match(/^PERSON: ([^;]+);/i)?.[1];return [[p?.party_code,p?.name,p?.city].filter(Boolean).join(' '),dr?.driver_name||dr?.name||dr?.full_name,person,tm.get(String(x.truck_id))].filter(Boolean).join(' · ')||'—';}let previous=bankChoice;let banks=[...new Set(r.map(x=>String(x.bank_account_name||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b));$('ecResult').innerHTML='<div style="display:flex;align-items:center;gap:10px;margin-top:12px;flex-wrap:wrap"><label for="ecBankSelect" style="font-weight:700">Select Bank</label><select id="ecBankSelect" style="min-width:220px;padding:9px;border:1px solid #cbd5e1;border-radius:7px;background:white;color:#172b49"><option value="">All Banks</option></select></div><div id="ecBankDetail"></div>';let sel=$('ecBankSelect');banks.forEach(name=>sel.add(new Option(name,name)));if(banks.includes(previous))sel.value=previous;bankChoice=sel.value;function drawBank(){let rows=r.filter(x=>!sel.value||String(x.bank_account_name||'').trim()===sel.value).sort((a,b)=>day(b.transaction_date).localeCompare(day(a.transaction_date)));$('ecBankDetail').innerHTML=summary('Bank received '+money(sum(rows,x=>x.credit))+' · Bank paid '+money(sum(rows,x=>x.debit))+' · '+rows.length+' transactions')+'<p>Bank movements including transfers and suspense; not profit or outstanding.</p>'+(rows.length?table(['Date','Bank','Category','Party / Ledger Name','Narration','Remark','Received','Paid','Status'],rows.map(x=>[x.transaction_date,x.bank_account_name,x.category,bankName(x),x.bank_narration||'—',x.user_remark||'—',money(x.credit),money(x.debit),x.posting_status])):'<p>No transactions in selected date range.</p>');}sel.onchange=()=>{bankChoice=sel.value;drawBank()};drawBank();return;}else if(mode==='vendor'){let [v,r]=await Promise.all([read('maintenance_vendors','id,name,category'),read('maintenance_vendor_ledger','id,vendor_id,transaction_date,debit,credit,entry_type',until('transaction_date'))]);let rows=v.map(x=>{let z=r.filter(y=>y.vendor_id===x.id),p=z.filter(y=>inside(y.transaction_date)),bal=sum(z,y=>y.debit)-sum(z,y=>y.credit);return [x.name,x.category,money(sum(p,y=>y.debit)),money(sum(p,y=>y.credit)),bal,z.filter(y=>n(y.credit)>0).map(y=>y.transaction_date).sort().pop()||'—']});html=summary('Vendor payable as of '+(b||'latest record')+': '+money(sum(rows,x=>Math.max(0,x[4]))))+'<p>Maintenance vendor ledger only. Due dates not recorded here; pumps excluded.</p>'+table(['Vendor','Category','Period debit','Period credit','Closing payable (+) / advance (-)','Last credit'],rows.map(x=>[...x.slice(0,4),money(x[4]),x[5]]));}else if(mode==='stock'){let [m,p,i]=await Promise.all([read('maintenance_stock_items','id,name,unit,opening_qty'),read('maintenance_stock_purchases','id,item_id,purchase_date,quantity',until('purchase_date')),read('maintenance_stock_issues','id,item_id,issue_date,quantity',until('issue_date'))]);html=summary('Stock items: '+m.length)+'<p>Closing quantity uses opening stock plus all inward minus all issues through To date. Units kept separate.</p>'+table(['Item','Unit','Opening','Period inward','Period issued','Closing stock'],m.map(x=>{let z=p.filter(y=>y.item_id===x.id),w=i.filter(y=>y.item_id===x.id);return [x.name,x.unit,x.opening_qty,sum(z.filter(y=>inside(y.purchase_date)),y=>y.quantity),sum(w.filter(y=>inside(y.issue_date)),y=>y.quantity),n(x.opening_qty)+sum(z,y=>y.quantity)-sum(w,y=>y.quantity)]}));}else if(mode==='repair'){let [r,s,t]=await Promise.all([read('maintenance_repairs','id,truck_id,repair_date,amount',dated('repair_date')),read('maintenance_services','id,truck_id,service_date,cost',dated('service_date')),read('trucks','id,truck_number')]);html=summary('Repair register '+money(sum(r,x=>x.amount))+' · Service register '+money(sum(s,x=>x.cost)))+'<p>Separate registers; not combined to avoid duplicate expenses. Diesel and other costs not included.</p>'+table(['Vehicle','Repair','Service'],t.map(x=>[x.truck_number,money(sum(r.filter(y=>y.truck_id===x.id),y=>y.amount)),money(sum(s.filter(y=>y.truck_id===x.id),y=>y.cost))]));}else if(mode==='pod'){let [r,v,p,t,issued]=await Promise.all([read('trips','id,truck_id,party_id,trip_status,unloading_date,notes',dated('unloading_date')),read('ekta_freight_invoices','id,invoice_no,invoice_date,party_name,status,total',dated('invoice_date')),read('parties','id,name,city,party_code,party_type,payment_process'),read('trucks','id,truck_number'),read('ekta_freight_invoices','id',q=>q.eq('status','ISSUED'))]);let tag=(s,k)=>String(s||'').match(new RegExp('\\[TRACKING:'+k+'=([^\\]]+)\\]','i'))?.[1]||'',norm=x=>String(x||'').trim().toLowerCase(),done=r.filter(x=>norm(x.trip_status)!=='cancelled'),pm=new Map(p.map(x=>[String(x.id),x])),tm=new Map(t.map(x=>[String(x.id),x.truck_number])),status=x=>norm(tag(x.notes,'POD_STATUS')),physical=x=>norm(tag(x.notes,'POD_PHYSICAL_STATUS'))||status(x)||'pending',received=x=>['received','verified'].includes(status(x)),sent=x=>norm(tag(x.notes,'POD_SENT'))==='yes',billed=new Set();for(let i=0;i<issued.length;i+=100){let ids=issued.slice(i,i+100).map(x=>x.id);for(let j=0;j<100;j++){let z=await window.supabaseClient.from('ekta_freight_invoice_lines').select('trip_id').in('invoice_id',ids).order('trip_id').order('id').range(j*500,j*500+499);if(z.error)throw z.error;z.data.forEach(x=>billed.add(String(x.trip_id)));if(z.data.length<500)break;if(j===99)throw Error('Invoice mapping exceeds safe limit');}}let groups=[['POD received',done.filter(x=>['received','verified'].includes(physical(x))),'#078d79'],['Missing POD',done.filter(x=>sent(x)&&physical(x)==='missing'),'#d44459'],['Issued invoices',v.filter(x=>norm(x.status)==='issued'),'#4268d8',true],['Invoice pending',done.filter(x=>{let q=pm.get(String(x.party_id));return received(x)&&sent(x)&&norm(q?.party_type)==='billing client'&&q.payment_process!=='DIRECT'&&!billed.has(String(x.id))}),'#d98b16'],['Draft invoices',v.filter(x=>norm(x.status)==='draft'),'#8051c5',true],['POD pending',done.filter(x=>physical(x)==='pending'),'#197d9e']];html='<p>Trip filters: unloading date. Missing POD aging: saved missing-status date. Invoice reports: invoice date.</p><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px">'+groups.map((g,i)=>`<button type="button" data-pod-tab="${i}" style="background:${g[2]};color:white;text-align:left;padding:12px;border-radius:10px"><strong>${esc(g[0])}</strong><br><span style="font-size:24px;font-weight:800">${g[1].length}</span></button>`).join('')+'</div><div style="margin:12px 0;display:flex;gap:8px;flex-wrap:wrap"><input id="ecPodSearch" placeholder="Search party / code / vehicle / invoice" style="flex:1;min-width:180px"><select id="ecPodKind"><option value="all">All parties</option><option value="billing client">Billing parties</option><option value="transporter">Transporters</option></select></div><div id="ecPodDetail"></div>'; $('ecResult').innerHTML=html;let active=0;function draw(){let g=groups[active],q=norm($('ecPodSearch').value),kind=$('ecPodKind').value,rows=g[1].filter(x=>{let party=pm.get(String(x.party_id));return (g[3]||kind==='all'||norm(party?.party_type)===kind)&&norm(g[3]?[x.invoice_no,x.party_name].join(' '):[tm.get(String(x.truck_id)),party?.name,party?.city,party?.party_code].join(' ')).includes(q)});$('ecPodKind').disabled=!!g[3];$('ecPodDetail').innerHTML=summary(g[0]+' · '+rows.length+' records')+(rows.length?g[3]?table(['Invoice','Party','Date','Status','Total'],rows.map(x=>[x.invoice_no||'Draft',x.party_name,x.invoice_date,x.status,money(x.total)])):table(['Vehicle','Party / branch',active===1?'Missing Date':'Unloading date',active===1?'Missing Since (Days)':'Days since unloading','POD status'],rows.map(x=>{let stamp=tag(x.notes,'POD_PHYSICAL_STATUS_AT'),date=active===1?(stamp&&Number.isFinite(Date.parse(stamp))?new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(stamp)):''):day(x.unloading_date);return [tm.get(String(x.truck_id))||'Unknown',[pm.get(String(x.party_id))?.name,pm.get(String(x.party_id))?.city].filter(Boolean).join(' · '),date||'Not recorded',date?Math.max(0,Math.floor((Date.parse(today())-Date.parse(date))/86400000)):'—',physical(x)]})):'<p>No matching records.</p>');}d.querySelectorAll('[data-pod-tab]').forEach(x=>x.onclick=()=>{active=Number(x.dataset.podTab);draw()});$('ecPodSearch').oninput=draw;$('ecPodKind').onchange=draw;draw();return;} $('ecResult').innerHTML=html;}catch(e){$('ecResult').textContent='Report unavailable: '+(e.message||e);}finally{busy=false;}}$('ecRun').onclick=run;root.querySelectorAll('[data-control]').forEach(b=>b.onclick=()=>{if(b.dataset.control==='reminder'){if(window.EktaReminders)window.EktaReminders.open();else alert('Reminder script not loaded');return;}if(busy)return;mode=b.dataset.control;bankChoice='';$('ecReportTitle').textContent=b.querySelector('strong').textContent;$('ecReportFilters').hidden=mode==='reminder';$('ecResult').textContent=mode==='reminder'?'Shared reminders require a verified database table. Not enabled yet.':'All Time by default. Select dates if needed, then View report.';range('all');d.showModal()});})();</script>
+<style>#ektaBI [data-period="all"],#ecReport [data-range="all"]{background:#087b6c;color:white}#ektaBI th,#ecReport th{position:sticky;top:0;z-index:1;background:#eef3fc}#ecReport #ecResult>div:has(>table){max-height:55vh}#ecReport button:focus-visible,#ektaBI button:focus-visible{outline:3px solid #f0a429;outline-offset:2px}</style>
+
+<style>#ecBankDetail>div:has(>table){max-height:55vh;overflow:auto}</style>
+
+<style>
+#ecReport:has(#ecBankDetail){width:96vw;max-width:1800px;padding:14px;max-height:92vh;box-sizing:border-box}
+#ecBankDetail>div:has(>table){max-height:60vh;overflow:auto}
+#ecBankDetail table{table-layout:fixed;width:100%;min-width:0;font-size:11px}
+#ecBankDetail td,#ecBankDetail th{padding:6px 5px;line-height:1.35;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#ecBankDetail th:nth-child(1){width:9%}#ecBankDetail th:nth-child(2){width:9%}#ecBankDetail th:nth-child(3){width:13%}#ecBankDetail th:nth-child(4){width:17%}#ecBankDetail th:nth-child(5){width:17%}#ecBankDetail th:nth-child(6){width:8%}#ecBankDetail th:nth-child(7),#ecBankDetail th:nth-child(8){width:10%}#ecBankDetail th:nth-child(9){width:7%}
+#ecBankDetail td:nth-child(7),#ecBankDetail td:nth-child(8),#ecBankDetail th:nth-child(7),#ecBankDetail th:nth-child(8){text-align:right;font-variant-numeric:tabular-nums}
+#ecBankDetail td:nth-child(4),#ecBankDetail td:nth-child(6){white-space:normal;overflow-wrap:anywhere}
+#ecBankDetail .ec-totals{padding:9px;margin:8px 0}#ecBankDetail p{margin:6px 0;font-size:12px}
+@media(max-width:850px){#ecBankDetail table{min-width:900px}}
+</style>
+
+<style>#ektaBI .bigrid{grid-template-columns:repeat(3,minmax(0,1fr))}#ektaBI .biPartySearch{display:flex;flex-wrap:wrap;gap:6px;flex:1 1 100%;align-items:center}#ektaBI .biPartySearch input{flex:1;min-width:150px}#biMatches{flex-basis:100%;max-height:180px;overflow:auto;display:grid;gap:4px}#biMatches:empty{display:none}#biMatches button{text-align:left}#biSelected{flex-basis:100%;color:#53677f}</style>
+<style>.ec-control-grid button.ec-selected{background:linear-gradient(135deg,#e9a21b,#b45309)!important;outline:3px solid #facc15;outline-offset:2px;box-shadow:0 5px 16px #b4530940}.ec-control-grid button:focus-visible{outline:3px solid #facc15;outline-offset:2px}#ecGpsClose,#ecReportClose,#biClose{font-size:24px!important;line-height:1!important;min-width:36px;padding:6px 10px!important;border-radius:8px!important}#ecReportTitle{font-size:19px;font-weight:750}#ecReport>div:first-child,#ecGps>div:first-child{border-bottom:1px solid #dce6ef;padding-bottom:10px;margin-bottom:10px}</style>
+<script>(()=>{const root=document.getElementById('ecControl');if(!root)return;root.addEventListener('click',e=>{const b=e.target.closest('.ec-control-grid button');if(!b)return;root.querySelectorAll('.ec-control-grid button').forEach(x=>{x.classList.toggle('ec-selected',x===b);x.setAttribute('aria-pressed',String(x===b))})});})();</script>
+
+<style>
+.ec-tools button.ec-payment-active{background:#fef3c7;color:#78350f;border-color:#fbbf24}#ecPaymentDialog{width:min(1000px,94vw);max-height:85vh;border:0;border-radius:16px;padding:20px;color:#172b49;box-shadow:0 20px 70px #14274455}#ecPaymentDialog::backdrop{background:#14274466}#ecPaymentDialog input,#ecPaymentDialog button{border:1px solid #cbd5e1;border-radius:8px;padding:8px;background:white}#ecPaymentDialog th,#ecPaymentDialog td{padding:9px;border-bottom:1px solid #e2e8f0;text-align:left}#ecPaymentDialog table{width:100%;font-size:12px;border-collapse:collapse}
+</style>
+<dialog id="ecPaymentDialog"><div style="display:flex;justify-content:space-between;align-items:center"><h2 id="ecPayTitle" style="font-size:20px;font-weight:800"></h2><button type="button" id="ecPayClose" aria-label="Close">✕</button></div><p style="font-size:12px;color:#64748b">Confirmed party receipts · All time by default</p><div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0;align-items:center"><input id="ecPayCode" placeholder="Search by Party Code" style="width:165px"><input id="ecPayName" placeholder="Search by Party Name / Branch" style="width:245px"><label>From <input type="date" id="ecPayFrom"></label><label>To <input type="date" id="ecPayTo"></label><button type="button" id="ecPayRun">View report</button></div><div id="ecPayResult" style="overflow:auto"></div></dialog>
+<script>(function(){const d=document.getElementById('ecPaymentDialog');if(!d)return;const $=id=>d.querySelector('#'+id),buttons=[document.getElementById('ecBillingPayment'),document.getElementById('ecTransportPayment')];let kind='',busy=false,session=0;const filters={};const fields=['ecPayCode','ecPayName','ecPayFrom','ecPayTo'];const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),money=x=>Number(x||0).toLocaleString('en-IN',{style:'currency',currency:'INR'});buttons.forEach((b,i)=>b.onclick=()=>{if(kind)filters[kind]=fields.map(id=>$(id).value);kind=i?'transporter':'billing client';session++;fields.forEach((id,j)=>$(id).value=filters[kind]?.[j]||'');buttons.forEach(x=>x.classList.toggle('ec-payment-active',x===b));$('ecPayTitle').textContent=b.textContent.trim();$('ecPayResult').textContent='Select filters if required, then View report.';d.showModal();});$('ecPayClose').onclick=()=>d.close();d.addEventListener('close',()=>buttons.forEach(b=>b.classList.remove('ec-payment-active')));async function read(make){let a=[];for(let i=0;i<100;i++){let r=await make().order('id').range(i*500,i*500+499);if(r.error)throw r.error;a.push(...r.data);if(r.data.length<500)return a;}throw Error('Report too large; select dates.');}$('ecPayRun').onclick=async()=>{if(busy)return;busy=true;const token=session,k=kind,f=$('ecPayFrom').value,t=$('ecPayTo').value,code=$('ecPayCode').value.trim().toLowerCase(),name=$('ecPayName').value.trim().toLowerCase(),out=$('ecPayResult');out.textContent='Loading…';try{if(f&&t&&f>t)throw Error('Invalid date range');const db=window.supabaseClient;const ps=await read(()=>db.from('parties').select('id,name,party_code,city,party_type'));const map=new Map(ps.filter(p=>String(p.party_type).trim().toLowerCase()===k&&String(p.party_code??'').trim().toLowerCase().startsWith(code)&&[p.name,p.city].join(' ').toLowerCase().includes(name)).map(p=>[String(p.id),p]));const rows=await read(()=>{let x=db.from('account_transactions').select('id,party_id,transaction_date,category,credit,bank_account_name').eq('posting_status','CONFIRMED').in('category',['PARTY_ADVANCE','PARTY_BALANCE']).gt('credit',0);if(f)x=x.gte('transaction_date',f);if(t)x=x.lte('transaction_date',t);return x;});if(!d.open||kind!==k||session!==token)return;const list=rows.filter(r=>map.has(String(r.party_id))).sort((a,b)=>String(b.transaction_date).localeCompare(String(a.transaction_date)));out.innerHTML='<p style="font-weight:800;margin:10px 0">Total received: '+money(list.reduce((s,r)=>s+Number(r.credit),0))+' · '+list.length+' receipts</p><table><thead><tr><th>Date</th><th>Party / Branch</th><th>Category</th><th>Bank</th><th>Received</th></tr></thead><tbody>'+list.map(r=>{let p=map.get(String(r.party_id));return '<tr>'+[r.transaction_date,[p.party_code,p.name,p.city].filter(Boolean).join(' · '),r.category,r.bank_account_name,money(r.credit)].map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>';}).join('')+'</tbody></table>';if(!list.length)out.append('No confirmed receipts.');}catch(e){if(d.open&&session===token)out.textContent=e.message||String(e);}finally{busy=false;}};})();</script>
+
+<style>
+.ekta-bottom-grid>.ekta-card{border-top:3px solid #357ac2;transition:box-shadow .15s,border-color .15s}.ekta-bottom-grid>.ekta-card:nth-child(2){border-top-color:#0d9488}.ekta-bottom-grid>.ekta-card:nth-child(3){border-top-color:#805ad5}.ekta-bottom-grid>.ekta-card.ec-bottom-active{border-color:#e5a124;box-shadow:0 0 0 3px #e5a12455}.ekta-bottom-grid .ekta-analytics-body{padding:14px;min-height:205px}.ekta-bottom-grid .ekta-trip-status-layout{min-height:170px;gap:14px}.ekta-bottom-grid .ekta-legend-row{padding:8px;margin:2px 0;border-radius:7px;background:#f3f7fc;cursor:pointer;font-size:11px}.ekta-bottom-grid .ekta-legend-row:hover,.ekta-bottom-grid .ekta-legend-row:focus-visible{background:#dbeafe}.ekta-bottom-grid .ekta-bar{cursor:pointer;min-height:5px}.ekta-bottom-grid .ekta-bar:hover{background:#0d9488}.ekta-bottom-grid .ekta-chart{height:112px;margin-top:12px}.ec-top-party{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;width:100%;text-align:left;padding:7px 8px;border-bottom:1px solid #e2e8f0;color:#173653;background:#f8fafc;border-radius:6px;margin-bottom:4px;font-size:11px}.ec-top-party strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ec-top-party small{color:#64748b}.ec-top-party:hover{background:#e0e7ff}#ecBottomDetail{width:min(960px,94vw);max-height:85vh;border:0;border-radius:14px;padding:0;background:white;color:#173653;box-shadow:0 20px 60px #0004}#ecBottomDetail::backdrop{background:#10243c88}#ecBottomDetail header{position:sticky;top:0;background:#eef4ff;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;font-weight:800}#ecBottomDetail button{border:1px solid #cbd5e1;border-radius:8px;padding:5px 12px;background:white}#ecBottomDetail section{padding:16px;overflow:auto}#ecBottomDetail table{width:100%;border-collapse:collapse;font-size:12px}#ecBottomDetail td,#ecBottomDetail th{padding:9px;border-bottom:1px solid #e2e8f0;text-align:left}#ecBottomDetail input{border:1px solid #cbd5e1;padding:8px;border-radius:8px;width:100%;margin:8px 0}
+</style>
+<dialog id="ecBottomDetail"><header><span id="ecBottomTitle"></span><button type="button" aria-label="Close" id="ecBottomClose">✕</button></header><section><p id="ecBottomNote"></p><input id="ecBottomSearch" placeholder="Search report"><div id="ecBottomRows"></div></section></dialog>
+<script>(function(){const d=document.getElementById('ecBottomDetail'),grid=document.querySelector('.ekta-bottom-grid');if(!d||!grid)return;const $=id=>d.querySelector('#'+id),cards=[...grid.children],esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),money=x=>Number(x||0).toLocaleString('en-IN',{style:'currency',currency:'INR'}),norm=x=>String(x||'').trim().toLowerCase();let token=0;function show(card,title,note,cols,rows){cards.forEach(c=>c.classList.toggle('ec-bottom-active',c===card));$('ecBottomTitle').textContent=title;$('ecBottomNote').textContent=note;$('ecBottomSearch').value='';function draw(){let q=norm($('ecBottomSearch').value),r=rows.filter(x=>norm(x.join(' ')).includes(q));$('ecBottomRows').innerHTML='<p>'+r.length+' records</p><table><thead><tr>'+cols.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+r.map(x=>'<tr>'+x.map(y=>'<td>'+esc(y)+'</td>').join('')+'</tr>').join('')+'</tbody></table>';} $('ecBottomSearch').oninput=draw;draw();d.showModal();} $('ecBottomClose').onclick=()=>d.close();d.addEventListener('close',()=>cards.forEach(c=>c.classList.remove('ec-bottom-active')));function bind(el,fn){el.tabIndex=0;el.setAttribute('role','button');el.onclick=fn;el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();fn();}}}function category(t){let s=norm(t.status);return s.includes('trip')||s.includes('dispatch')?0:s.includes('maint')?2:s.includes('inactive')||s.includes('off')?3:1;}window.ektaBottomAnalytics=async function(fleet,trips){if(!grid.isConnected)return;let run=++token;const names=['On Trip','Available','Maintenance','Inactive'];grid.querySelectorAll('.ekta-legend-row').forEach((el,i)=>bind(el,()=>show(cards[0],names[i]+' vehicles','Current fleet status · same classification as overview',['Vehicle','Status'],fleet.filter(t=>category(t)===i).map(t=>[t.truck_number,t.status]))));let year=new Date().getFullYear();grid.querySelectorAll('.ekta-bar').forEach((el,i)=>bind(el,()=>{let r=trips.filter(t=>{let dt=new Date(t.created_at);return dt.getFullYear()===year&&dt.getMonth()===i;});show(cards[1],new Date(year,i,1).toLocaleString('en-IN',{month:'long',year:'numeric'}),'Freight '+money(r.reduce((a,t)=>a+(Number(t.freight_amount)||0),0))+' · same created-date basis as existing graph; not invoice receipts.',['Vehicle','Created date','From','To','Freight'],r.map(t=>[t.truck_number,String(t.created_at||'').slice(0,10),t.loading_point||t.from_location,t.destination||t.to_location,money(t.freight_amount)]));}));const out=document.getElementById('ektaTopParties');if(!out)return;try{let ps=[];for(let i=0;i<100;i++){let r=await window.supabaseClient.from('parties').select('id,name,city,party_code').order('id').range(i*500,i*500+499);if(r.error)throw r.error;ps.push(...r.data);if(r.data.length<500)break;}if(!grid.isConnected||run!==token)return;let map=new Map(ps.map(p=>[String(p.id),p])),groups=new Map(),now=new Date(),month=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0');for(let t of trips){let date=String(t.loading_date||t.lr_date||'').slice(0,10);if(!date.startsWith(month)||norm(t.trip_status)==='cancelled'||!t.party_id)continue;let k=String(t.party_id),g=groups.get(k)||{p:map.get(k),rows:[],total:0};g.rows.push(t);g.total+=Number(t.freight_amount)||0;groups.set(k,g);}let top=[...groups.values()].sort((a,b)=>b.total-a.total).slice(0,5);out.innerHTML='<p style="font-size:10px;color:#64748b;margin:0 0 7px">Current month · loaded trips · by freight</p>'+top.map((g,i)=>'<button type="button" class="ec-top-party" data-index="'+i+'"><strong>'+esc(g.p?.name||'Unknown party')+'</strong><strong>'+money(g.total)+'</strong><small>'+esc(g.p?.city||'')+'</small><small>'+g.rows.length+' trips</small></button>').join('')+(!top.length?'<p>No loaded trips found.</p>':'');out.querySelectorAll('button').forEach(b=>b.onclick=()=>{let g=top[Number(b.dataset.index)];show(cards[2],g.p?.name||'Party','Current month loaded freight '+money(g.total),['Vehicle','Loading / LR date','From','To','Freight'],g.rows.map(t=>[t.truck_number,t.loading_date||t.lr_date,t.loading_point||t.from_location,t.destination||t.to_location,money(t.freight_amount)]));});}catch(e){if(grid.isConnected&&run===token)out.textContent='Party summary unavailable: '+(e.message||e);}};})();</script>

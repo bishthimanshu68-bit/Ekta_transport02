@@ -18,8 +18,8 @@
  const daily=new URLSearchParams(location.search).get('daily')==='1';
  const runningDate=t=>{const stamp=note(t.notes,'TIMER_RUNNING_AT');if(stamp&&Number.isFinite(Date.parse(stamp)))return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(stamp));return date(t.lr_date||t.start_date);};
  const dailyDone=t=>t.transporter_working?._daily_advance_done===true;
- const dailyEligible=t=>{const d=runningDate(t),stage=String(t.tracking_status||'').toUpperCase();return !!(t.lr_date||t.start_date)&&!['PROGRAM','LOADING','CANCELLED'].includes(stage)&&/^\d{4}-\d{2}-\d{2}$/.test(d);};
- const dailyScope=t=>{const d=runningDate(t);return dailyEligible(t)&&((d>=$('dailyFrom').value&&d<=$('dailyTo').value)||($('dailyPending').checked&&d<$('dailyFrom').value&&!dailyDone(t)));};
+ const dailyEligible=t=>/^\d{4}-\d{2}-\d{2}$/.test(date(t.loading_date))&&String(t.trip_status||'').trim().toLowerCase()!=='cancelled';
+ const dailyScope=t=>{const d=date(t.loading_date),from=$('dailyFrom').value,to=$('dailyTo').value||from;return !!from&&from<=to&&dailyEligible(t)&&((d>=from&&d<=to)||($('dailyPending').checked&&d<from&&!dailyDone(t)));};
  const selectedPartyId=()=>new URLSearchParams(location.search).get('party_id')||'';
  async function readAll(make){
   const out=[];for(let offset=0;;offset+=500){const {data,error}=await make().order('id',{ascending:true}).range(offset,offset+499);if(error)throw error;out.push(...(data||[]));if((data||[]).length<500)return out;}
@@ -60,7 +60,7 @@
   // Display trips by Program Date: oldest first, newest last.
   // Missing program dates go last; stable tie-breakers keep the order predictable.
   filtered.sort((a,b)=>{
-   const da=String(a.program_date||'').slice(0,10),db=String(b.program_date||'').slice(0,10);
+   const da=String((daily?a.loading_date:a.program_date)||'').slice(0,10),db=String((daily?b.loading_date:b.program_date)||'').slice(0,10);
    if(!da&&db)return 1;
    if(da&&!db)return -1;
    return da.localeCompare(db)||String(a.trip_number||'').localeCompare(String(b.trip_number||''));
@@ -190,7 +190,7 @@
    fixedBusy=true;try{const result=await applyFixed(p);loaded=true;showFixed(p);render();if(result.failed)$('fixedStatus').textContent=result.failed+' automatic saves failed; retry rows.';}finally{fixedBusy=false;}
   }catch(e){$('ledgerParty').textContent='Transporter unavailable';$('ledgerStatus').textContent='Data unavailable — refresh required';$('notice').style.display='block';$('notice').textContent='Unable to load live data: '+e.message;console.error('[EKTA Transporter Working Sheet]',e);}
  }
- if(daily){$('dailyControls').hidden=false;$('dailyFrom').value=$('dailyTo').value=today();$('fixedSettings').hidden=true;$('fixedSettings').style.display='none';$('tabAdvance').style.display=$('tabBalance').style.display=$('partyOpeningSummary').style.display=$('workBalance').style.display='none';$('dailyApply').onclick=()=>{if(!$('dailyFrom').value||!$('dailyTo').value||$('dailyFrom').value>$('dailyTo').value)return alert('Select valid dates');refresh();};$('rows').addEventListener('click',async e=>{const b=e.target.closest('.daily-complete');if(!b)return;const id=b.closest('tr').dataset.trip,t=trips.find(x=>String(x.id)===id);if(!t||busy.has(id)||invalid.has(id))return alert('Wait for saving or correct invalid amounts.');const w={...t.transporter_working,...drafts.get(id)};if(calculations(t,w).payable==null)return alert('Enter Advance Payable first.');clearTimeout(timers.get(id));drafts.set(id,{...drafts.get(id),_daily_advance_done:true});await persist(id);if(!drafts.has(id)){unlocked.delete(rowKey(id));render();}});}
+ if(daily){$('dailyControls').hidden=false;$('dailyFrom').value=today();$('dailyTo').value='';$('fixedSettings').hidden=true;$('fixedSettings').style.display='none';$('tabAdvance').style.display=$('tabBalance').style.display=$('partyOpeningSummary').style.display=$('workBalance').style.display='none';$('dailyApply').onclick=()=>{const from=$('dailyFrom').value,to=$('dailyTo').value||from;if(!from||from>to)return alert('Select valid dates');$('dailyTo').value=to;refresh();};$('rows').addEventListener('click',async e=>{const b=e.target.closest('.daily-complete');if(!b)return;const id=b.closest('tr').dataset.trip,t=trips.find(x=>String(x.id)===id);if(!t||busy.has(id)||invalid.has(id))return alert('Wait for saving or correct invalid amounts.');const w={...t.transporter_working,...drafts.get(id)};if(calculations(t,w).payable==null)return alert('Enter Advance Payable first.');clearTimeout(timers.get(id));drafts.set(id,{...drafts.get(id),_daily_advance_done:true});await persist(id);if(!drafts.has(id)){unlocked.delete(rowKey(id));render();}});}
  window.EktaTransporterSheet={refresh,historyTab(v){if(!['PARTY_ADVANCE','PARTY_BALANCE'].includes(v))return;historyCategory=v;renderLedger();},receiptTab(v){if(!['PARTY_ADVANCE','PARTY_BALANCE'].includes(v))return;receiptCategory=v;workFilter='all';render();},filter(v){if(!['all','received','pending'].includes(v))return;workFilter=v;render();},search(v){q=v;render();},open(){const tab=window.open(new URL('transporter-working-sheet.html',location.href).href,'_blank');if(!tab)alert('Please allow pop-ups to open the Transporter Working Sheet.');},close(){window.close();}};
 })();
 

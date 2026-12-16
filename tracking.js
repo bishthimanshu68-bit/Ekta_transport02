@@ -575,6 +575,9 @@ async function loadAllTripPages(){
 
 /* ========================= 4. DATA LOAD ===================== */
 async function loadAll(){
+ const root=$("trackingModule");
+ if(!root||root.style.display==="none")return;
+ const isCurrent=()=>$("trackingModule")===root&&root.isConnected&&root.style.display!=="none";
  const loadSequence=++etLoadSequence;
  if(!dbOK()){renderError("Supabase client not available. Make sure db.js loads before Tracking.");return}
  try{
@@ -586,13 +589,13 @@ async function loadAll(){
     S.from(T.parties).select("id,party_code,name,party_type,city,zone,status")
    ]),loadAllTripPages()
   ]);
-  if(loadSequence!==etLoadSequence)return;
+  if(loadSequence!==etLoadSequence||!isCurrent())return;
   for(const r of core)if(r.error)throw r.error;
   const [emptyFromRead,opt,fixedDays]=await Promise.all([
    S.from(T.trucks).select("id,empty_from_location"),
    Promise.all([optionalTable(T.locations),Promise.resolve([]),optionalTable(T.eway),loadPendingDriverRequests(),loadActiveProgramRequests()]),etReadFixedDays()
   ]);
-  if(loadSequence!==etLoadSequence)return;
+  if(loadSequence!==etLoadSequence||!isCurrent())return;
   const nextTrucks=core[0].data||[];
   if(emptyFromRead.error)console.warn("[EKTA TRACKING] EMPTY From recheck failed:",emptyFromRead.error.message);
   else{
@@ -604,16 +607,16 @@ async function loadAll(){
   parties=core[3].data||[];trips=allTrips;etFixedDays=fixedDays;
   locations=opt[0];gpsLocations=opt[1];ewayBills=opt[2];driverRequests=opt[3];programRequests=opt[4];
   await mergeTrueLatestGpsRows(loadSequence);
-  if(loadSequence!==etLoadSequence)return;
+  if(loadSequence!==etLoadSequence||!isCurrent())return;
   populateDrivers();
   try{await loadLatestFastagLocations(loadSequence)}catch(e){console.warn("[EKTA] FASTag table locations unavailable",e)}
-  if(loadSequence!==etLoadSequence)return;
+  if(loadSequence!==etLoadSequence||!isCurrent())return;
   render();
   if($("etFastagMapPage")?.classList.contains("show"))await renderFastagMap();
   loadTrackingDriverPhotos();
   hydrateGPSPlaces();
  }catch(e){
-  if(loadSequence!==etLoadSequence)return;
+  if(loadSequence!==etLoadSequence||!isCurrent())return;
   console.error("[EKTA TRACKING] Load error:",e);
   // Do not replace the worksheet with misleading EMPTY statuses on a failed read.
   alertUser("Tracking refresh failed; previous data retained where available: "+(e.message||"Database error"));
@@ -1422,6 +1425,7 @@ async function sendStatusNotification(){
 
 /* ========================= 6. MAIN TABLE ==================== */
 function render(){
+ if(!$("trackingModule")||$("trackingModule").style.display==="none"||!$("etRows"))return;
  const etScrollWrap=$("etRows")?.closest(".tablewrap");
  const etSavedTop=etScrollWrap?.scrollTop||0,etSavedLeft=etScrollWrap?.scrollLeft||0;
  requestAnimationFrame(resizeTrackingWorksheet);
@@ -1583,7 +1587,7 @@ function setStatusFilter(s){$("etBellPanel")?.classList.remove("show");$("etBell
 function resetFilters(){rememberTrackingCard("");$("etSearch").value="";if($("etPartySearch"))$("etPartySearch").value="";if($("etFromSearch"))$("etFromSearch").value="";if($("etToSearch"))$("etToSearch").value="";$("etStatusFilter").value="";$("etZoneFilter").value="";$("etDriverFilter").value="";render()}
 function shiftDate(n){const input=$("etDate");if(!input)return;const d=new Date((input.value||today())+"T00:00:00");d.setDate(d.getDate()+n);input.value=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;render()}
 function setToday(){if($("etDate"))$("etDate").value=today();rememberTrackingCard("");if($("etStatusFilter"))$("etStatusFilter").value="";render()}
-function populateDrivers(){const x=$("etDriverFilter"),cur=x.value;x.innerHTML=`<option value="">All Drivers</option>`+drivers.filter(d=>clean(d.status||"Active").toLowerCase()!=="inactive").sort((a,b)=>String(a.name||"").localeCompare(String(b.name||""))).map(d=>`<option value="${esc(d.id)}">${esc(d.name||d.driver_code||"Driver")}</option>`).join("");x.value=cur}
+function populateDrivers(){const x=$("etDriverFilter");if(!x)return;const cur=x.value;x.innerHTML=`<option value="">All Drivers</option>`+drivers.filter(d=>clean(d.status||"Active").toLowerCase()!=="inactive").sort((a,b)=>String(a.name||"").localeCompare(String(b.name||""))).map(d=>`<option value="${esc(d.id)}">${esc(d.name||d.driver_code||"Driver")}</option>`).join("");x.value=cur}
 function viewAllTracking(){
  rememberTrackingCard("");
  if($("etSearch"))$("etSearch").value="";
@@ -4949,6 +4953,7 @@ async function editProgramStageDate(stage){
 
 /* ========================= 20. FULL SCREEN ================== */
 async function closeTracking(){
+ ++etLoadSequence; // Invalidate pending refresh before returning to dashboard.
  closeAllModals();
  closeFinal();
  document.body.style.overflow="";
@@ -5378,8 +5383,8 @@ const etFleetReminder=(()=>{
 })();
 
 /* ========================= 22. INIT ========================= */
-function init(){etFleetReminder.setup();$("trackingModule").style.display="block";document.body.style.overflow="hidden";/* Preserve the operator-selected card if host reinitializes Tracking. */if(trackingInitialized){render();return;}trackingInitialized=true;filterStatus=restoreTrackingCard();selectedMap=null;if($("etSearch"))$("etSearch").value="";if($("etPartySearch"))$("etPartySearch").value="";if($("etFromSearch"))$("etFromSearch").value="";if($("etToSearch"))$("etToSearch").value="";if($("etStatusFilter"))$("etStatusFilter").value="";if($("etZoneFilter"))$("etZoneFilter").value="";if($("etDriverFilter"))$("etDriverFilter").value="";if($("etDate"))$("etDate").value=today();if($("etExcelDate")&&!$("etExcelDate").value)$("etExcelDate").value=today();setupTypeaheads();setupAutoRateInputs();setupEvents();setupOtherOfflinePlaceInputs();ektaLoadMasterLocations();loadAll();setTimeout(()=>etFleetReminder.check(true),300);
- let lastToday=today();setInterval(()=>{const now=today(),dayChanged=now!==lastToday;if(dayChanged){if($("etDate")?.value===lastToday)$("etDate").value=now;lastToday=now;}if($("trackingModule")?.style.display!=="none"){if(dayChanged)render();else{updateStatusTimers();updateBreakdownTimers();updateEwayCountdowns();}}},60000);
+function init(){etFleetReminder.setup();$("trackingModule").style.display="block";document.body.style.overflow="hidden";/* Preserve the operator-selected card if host reinitializes Tracking. */if(trackingInitialized){render();loadAll();return;}trackingInitialized=true;filterStatus=restoreTrackingCard();selectedMap=null;if($("etSearch"))$("etSearch").value="";if($("etPartySearch"))$("etPartySearch").value="";if($("etFromSearch"))$("etFromSearch").value="";if($("etToSearch"))$("etToSearch").value="";if($("etStatusFilter"))$("etStatusFilter").value="";if($("etZoneFilter"))$("etZoneFilter").value="";if($("etDriverFilter"))$("etDriverFilter").value="";if($("etDate"))$("etDate").value=today();if($("etExcelDate")&&!$("etExcelDate").value)$("etExcelDate").value=today();setupTypeaheads();setupAutoRateInputs();setupEvents();setupOtherOfflinePlaceInputs();ektaLoadMasterLocations();loadAll();setTimeout(()=>etFleetReminder.check(true),300);
+ let lastToday=today();setInterval(()=>{const now=today(),dayChanged=now!==lastToday;if(dayChanged){if($("etDate")?.value===lastToday)$("etDate").value=now;lastToday=now;}if($("trackingModule")&&$("trackingModule").style.display!=="none"){if(dayChanged)render();else{updateStatusTimers();updateBreakdownTimers();updateEwayCountdowns();}}},60000);
 }
 init();
 })();

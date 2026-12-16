@@ -346,6 +346,7 @@ if ($("partyType")) $("partyType").value = activePartySection || "Billing Client
             $("partyCode").readOnly = false;
             $("partyName").value = party.name || "";
             $("partyType").value = party.party_type || "Billing Client";
+            $("partyPaymentProcess").value = party.payment_process || "INVOICE";
             $("partyContactPerson").value = party.contact_person || "";
             $("partyMobile").value = party.mobile || "";
             $("partyEmail").value = party.email || "";
@@ -562,6 +563,7 @@ if ($("partyType")) $("partyType").value = activePartySection || "Billing Client
             opening_balance_date: openingDate,
             name,
             party_type: partyType,
+            payment_process: partyType === "Transporter" ? "DIRECT" : $("partyPaymentProcess").value,
             gst_number: $("partyGst")?.value.trim().toUpperCase() || null,
             mobile: $("partyMobile")?.value.trim() || null,
             address: $("partyAddress")?.value.trim() || null,
@@ -1178,7 +1180,7 @@ if ($("partyType")) $("partyType").value = activePartySection || "Billing Client
             if ($("rateListFooter")) $("rateListFooter").textContent = "";
             return;
         }
-        const list = groupedRateRows(activeRatesForParty(partyId));
+        const list = groupedRateRows(activeRatesForParty(partyId)).filter(r=>norm(r.destination).includes(norm($("rateDestinationSearch")?.value)));
         const cats = allCategories(list);
         if (!cats.length) cats.push("32FT", "34FT");
         head.innerHTML = `<tr><th class="text-left py-2.5 px-3">From</th><th class="text-left py-2.5 px-3">Destination</th>${cats.map(c=>`<th class="text-right py-2.5 px-3">${esc(c)}</th>`).join("")}<th class="text-left py-2.5 px-3">Effective</th><th class="text-center py-2.5 px-3 whitespace-nowrap">Action <button type="button" onclick="window.EktaParties.startAddDestination()" class="ml-2 px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-900 text-white text-[10px] font-bold"><i class="fa-solid fa-plus mr-1"></i>Add Manual Row</button></th></tr>`;
@@ -1377,6 +1379,7 @@ if ($("partyType")) $("partyType").value = activePartySection || "Billing Client
     }
 
     function deleteAiRateRow(index) {
+        syncAiRateInputs();
         aiRatePreviewRows.splice(index,1);
         renderAiRatePreview();
         setAiRateStatus(`${aiRatePreviewRows.length} destination(s) remain in preview.`, "success");
@@ -1449,55 +1452,54 @@ if ($("partyType")) $("partyType").value = activePartySection || "Billing Client
         }
     }
 
-    async function analyzeRateFile(file) {
-        const partyId = $("ratePartySelect")?.value || "";
-        if (!partyId) { if ($("rateAiFile")) $("rateAiFile").value = ""; return alert("First select a Billing Party / location."); }
-        if (!file) return;
-        if (rateImportRunning) return alert("A rate import is already running.");
-        if (!(file.type.startsWith("image/") || file.type === "application/pdf")) return alert("Please upload a photo or PDF rate list.");
-        if (file.size > 12 * 1024 * 1024) return alert("File is too large. Please use a file up to 12 MB.");
-        syncRateTypeUi();
-        syncAiRateInputs();
-        rateImportCancelled = false;
-        rateImportRunning = true;
-        const importedMap = new Map();
-        const party = selectedRateParty();
-        try {
-            setAiRateStatus("Preparing PDF batches… no rates will be saved until you confirm.");
-            const chunks = await rateImportChunks(file);
-            for (let index = 0; index < chunks.length; index++) {
-                if (rateImportCancelled) throw new Error("Import cancelled.");
-                const chunk = chunks[index];
-                setAiRateStatus(`Reading ${chunk.label} — batch ${index + 1}/${chunks.length}. ${importedMap.size} destinations found so far. Please keep this page open.`);
-                const { data, error } = await window.supabaseClient.functions.invoke("gemini-chat", {
-                    body: { mode: "party_rate_list", fileBase64: chunk.fileBase64, mimeType: chunk.mimeType,
-                        partyName: party?.name || "", loadingPoint: String($("rateFromLocation")?.value || "").trim(),
-                        rateType: currentRateType(), dynamicRateOptions: true }
-                });
-                if (rateImportCancelled) throw new Error("Import cancelled.");
-                if (error) throw new Error(`Batch ${index + 1}/${chunks.length} (${chunk.label}) failed: ${error.message || "Edge Function error"}. Nothing has been saved.`);
-                if (!data?.success) throw new Error(`Batch ${index + 1}/${chunks.length}: ${data?.error || "AI could not read this batch"}. Nothing has been saved.`);
-                const raw = Array.isArray(data?.rates) ? data.rates : [];
-                raw.forEach(r => {
-                    const destination = String(r?.destination || r?.location || r?.to_location || "").trim();
-                    if (!destination) return;
-                    const key = norm(destination);
-                    if (!importedMap.has(key)) importedMap.set(key, { destination, options: {}, source: "AI" });
-                    Object.assign(importedMap.get(key).options, extractRateOptions(r));
-                });
+    let excelBook=null, excelContext=null;
+    function rateContext(){return JSON.stringify([$("ratePartySelect")?.value,currentRateType(),$("rateFromLocation")?.value,$("rateEffectiveFrom")?.value]);}
+    async function analyzeRateFile(file){
+        if(!file)return;
+        if(!selectedRateParty() || !$("rateEffectiveFrom")?.value)return alert("Select party and effective date first.");
+        if(!/\.xlsx?$/i.test(file.name))return alert("Select an Excel file.");
+        if(rateImportRunning)return;
+        rateImportRunning=true; rateImportCancelled=false; excelContext=rateContext(); aiRatePreviewRows=[]; renderAiRatePreview();
+        try{
+            if(!window.XLSX)await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='xlsx.full.min.js';s.onload=resolve;s.onerror=()=>reject(new Error('Excel library could not load'));document.head.appendChild(s);});
+            const data=await file.arrayBuffer();
+            if(rateImportCancelled||excelContext!==rateContext())throw new Error('Import cancelled or party/date changed');
+            excelBook=window.XLSX.read(data,{type:'array'});
+            const sel=$("rateExcelSheet");sel.innerHTML=excelBook.SheetNames.map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join('');sel.classList.toggle('hidden',excelBook.SheetNames.length<2);
+            selectExcelSheet(excelBook.SheetNames[0]);
+        }catch(e){aiRatePreviewRows=[];renderAiRatePreview();setAiRateStatus(e.message,'error');}
+        finally{rateImportRunning=false;$("rateAiFile").value='';}
+    }
+    function selectExcelSheet(name){
+        aiRatePreviewRows=[];renderAiRatePreview();
+        try{
+            if(!excelBook||excelContext!==rateContext())throw new Error('Party or date changed. Upload Excel again.');
+            const rows=window.XLSX.utils.sheet_to_json(excelBook.Sheets[name],{header:1,defval:'',raw:true});
+            const key=v=>String(v??'').toLowerCase().replace(/[^a-z0-9]/g,'');
+            const hi=rows.findIndex(r=>r.some(v=>['destination','destinationtown','to','tolocation'].includes(key(v))));
+            if(hi<0)throw new Error('Destination column not found');
+            const heads=rows[hi].map(key), col=names=>heads.findIndex(v=>names.includes(v));
+            const dest=col(['destination','destinationtown','to','tolocation']), from=col(['from','fromlocation','loadingpoint']);
+            const size=heads.findIndex(v=>['vehiclesize','vehiclecategory','size','ft'].includes(v)||v.startsWith('vehiclesize')||v.startsWith('typeofvehicle'));
+            const ton=heads.findIndex(v=>['ton','mt','tonnage','vehicleweight'].includes(v)||v.startsWith('tonvehicleweight'));
+            const rateCols=heads.map((v,i)=>({v,i})).filter(x=>['ektatransport','ektarate','ektatransportrate','rate','newrate','freight','freightrate','amount'].includes(x.v));
+            if(rateCols.length>1)throw new Error('Multiple rate columns found. Keep only the intended rate column in the import sheet.');
+            const amount=rateCols.length?rateCols[0].i:-1;
+            const wide=heads.map((v,i)=>({v,i})).filter(x=>/^(32|34|36)(ft|feet)/.test(x.v));
+            if(amount<0&&!wide.length)throw new Error('Rate column not found');
+            const map=new Map(), origins=new Set();
+            for(let i=hi+1;i<rows.length;i++){
+                const r=rows[i];if(!r.some(v=>String(v).trim()))continue;
+                const d=String(r[dest]??'').trim();if(!d)throw new Error('Missing destination at Excel row '+(i+1));
+                if(from>=0&&r[from])origins.add(norm(r[from]).replace(/^ex[- ]/,''));
+                const opts=amount>=0?[[size>=0?cleanRateCategory(r[size])+(ton>=0&&String(r[ton]??'').trim()&&!/\b(?:MT|TON|TONNE|T)\b/i.test(String(r[size]))?' / '+String(r[ton]).trim()+' MT':'')||'RATE':'RATE',r[amount]]]:wide.map(x=>[cleanRateCategory(rows[hi][x.i]),r[x.i]]).filter(x=>x[1]!==''&&x[1]!=null);
+                if(!opts.length)throw new Error('Missing rate at row '+(i+1));
+                const k=norm(d);if(!map.has(k))map.set(k,{destination:d,options:{},source:'Excel'});
+                for(const [cat,val] of opts){const n=Number(String(val??'').replace(/[₹,]/g,'').trim());if(!String(val??'').trim()||!Number.isFinite(n)||n<=0)throw new Error('Invalid rate at Excel row '+(i+1));if(Object.hasOwn(map.get(k).options,cat))throw new Error('Duplicate destination/category at row '+(i+1));map.get(k).options[cat]=n;}
             }
-            const imported = [...importedMap.values()].filter(r => Object.keys(r.options).length);
-            if (!imported.length) return setAiRateStatus("No usable rates found. Existing preview and saved rates are unchanged.", "error");
-            aiRatePreviewRows.push(...imported);
-            renderAiRatePreview();
-            setAiRateStatus(`${imported.length} AI destinations imported from ${chunks.length} batch(es). Review every category and rate before confirming.`, "success");
-        } catch (error) {
-            console.error("AI rate import failed:", error);
-            setAiRateStatus(`${error?.message || "Import failed"} Existing preview and saved rates are unchanged.`, "error");
-        } finally {
-            rateImportRunning = false;
-            if ($("rateAiFile")) $("rateAiFile").value = "";
-        }
+            // The selected branch is authoritative; Excel From is informational only.
+            aiRatePreviewRows=[...map.values()];renderAiRatePreview();setAiRateStatus(aiRatePreviewRows.length+' destinations ready for '+$("rateFromLocation").value+'. Review before replacing.','success');
+        }catch(e){setAiRateStatus(e.message,'error');}
     }
 
     function addManualRateRow() {
@@ -1522,12 +1524,13 @@ if ($("partyType")) $("partyType").value = activePartySection || "Billing Client
     function approveAiRateRow(){ /* no separate approval required in v19 */ }
 
     async function confirmAiRates() {
-        if (rateImportRunning) return alert("Wait for all PDF batches to finish before confirming.");
+        if (rateImportRunning) return alert("Wait for Excel import.");
+        if(excelContext!==rateContext())return alert("Party or effective date changed. Upload Excel again.");
         const partyId=$("ratePartySelect")?.value||"", from=String($("rateFromLocation")?.value||"").trim();
         const effectiveFrom=$("rateEffectiveFrom")?.value||new Date().toISOString().slice(0,10), rateType=currentRateType();
         if (!partyId || !from) return alert("Billing Party/location and Loading Point are required.");
         syncAiRateInputs();
-        const invalid=aiRatePreviewRows.filter(r=>!String(r.destination||"").trim() || !Object.keys(r.options||{}).length || Object.values(r.options||{}).some(v=>!Number.isFinite(Number(v))||Number(v)<0));
+        const invalid=aiRatePreviewRows.filter(r=>!String(r.destination||"").trim() || !Object.keys(r.options||{}).length || Object.values(r.options||{}).some(v=>!Number.isFinite(Number(v))||Number(v)<=0));
         if (invalid.length) return alert(`Please correct ${invalid.length} incomplete/invalid row(s) before confirming.`);
         if (!aiRatePreviewRows.length) return alert("No rate rows are ready to save.");
         const totalRates=aiRatePreviewRows.reduce((n,r)=>n+Object.keys(r.options||{}).length,0);
@@ -1535,7 +1538,9 @@ if ($("partyType")) $("partyType").value = activePartySection || "Billing Client
         setAiRateStatus("Replacing active rate list…");
         const rows=[];
         aiRatePreviewRows.forEach(r=>Object.entries(r.options||{}).forEach(([cat,rate])=>rows.push({party_id:partyId,from_location:from,destination:String(r.destination).trim(),vehicle_category:cleanRateCategory(cat),rate:Number(rate),effective_from:effectiveFrom,status:"Active",rate_type:rateType})));
-        const repl=await window.supabaseClient.rpc("replace_party_rate_list", {p_party_id:partyId,p_rate_type:rateType,p_from_location:from,p_effective_from:effectiveFrom,p_rows:rows});
+        if(rateImportRunning)return;
+        rateImportRunning=true;
+        let repl; try { repl=await window.supabaseClient.rpc("replace_party_rate_list", {p_party_id:partyId,p_rate_type:rateType,p_from_location:from,p_effective_from:effectiveFrom,p_rows:rows}); } catch(e){setAiRateStatus(e.message,"error");return;} finally {rateImportRunning=false;}
         if (repl.error) { setAiRateStatus(repl.error.message||"Could not replace rate list.","error"); return; }
         aiRatePreviewRows=[]; renderAiRatePreview(); await loadBillingData(); if ($("ratePartySelect")) $("ratePartySelect").value=partyId; syncRateTypeUi(); renderRateList();
         setAiRateStatus(`Rate list replaced successfully: ${rows.length} rate(s) saved.`,"success");
@@ -1944,6 +1949,7 @@ if ($("partyType")) $("partyType").value = activePartySection || "Billing Client
         saveInlineRateEdit,
         cancelInlineRateEdit,
         analyzeRateFile,
+        selectExcelSheet,
         cancelAiRateImport,
         addManualRateRow,
         approveAiRateRow,
