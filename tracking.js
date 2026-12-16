@@ -294,20 +294,35 @@ function zoneText(v){
  if(/\b(jaipur|pune|mumbai|nagpur|nashik|aurangabad|panaji|ahmedabad|surat|rajkot|indore|bhopal|vadodara|udaipur)\b/.test(s))return "WEST";
  return "";
 }
+// EMPTY worksheet zone is the last unloading region, not a live GPS claim.
+function emptyUnloadingZone(point){
+ const key=clean(point).toLowerCase().replace(/[^a-z0-9]/g,"");
+ if(!key)return "";
+ const masterZones=new Set(ektaMasterPlaces.filter(x=>clean(x.location_name).toLowerCase().replace(/[^a-z0-9]/g,"")===key).map(x=>zoneText(x.state)).filter(Boolean));
+ if(masterZones.size===1)return [...masterZones][0];
+ if(masterZones.size>1)return "";
+ if(key==="hajipur")return "EAST";
+ if(key==="palwal")return "NORTH";
+ const anchor=ET_ZONE_ANCHORS.find(p=>p.name.toLowerCase().replace(/[^a-z0-9]/g,"")===key);
+ return zoneText(point)||anchor?.zone||clean(quickPartyDetectZone(point)).toUpperCase();
+}
+// Local reference cities: approximate region, NOT administrative boundary data.
+const ET_ZONE_ANCHORS = 'Delhi,28.61,77.21,NORTH;Meerut,28.98,77.71,NORTH;Bareilly,28.37,79.43,NORTH;Kanpur,26.45,80.33,NORTH;Lucknow,26.85,80.95,NORTH;Varanasi,25.32,82.97,NORTH;Prayagraj,25.44,81.85,NORTH;Gorakhpur,26.76,83.37,NORTH;Agra,27.18,78.01,NORTH;Palwal,28.15,77.33,NORTH;Chandigarh,30.73,76.78,NORTH;Amritsar,31.63,74.87,NORTH;Bathinda,30.21,74.95,NORTH;Hisar,29.15,75.72,NORTH;Dehradun,30.32,78.03,NORTH;Shimla,31.1,77.17,NORTH;Jammu,32.73,74.86,NORTH;Srinagar,34.08,74.8,NORTH;Leh,34.15,77.58,NORTH;Pithoragarh,29.58,80.22,NORTH;Indore,22.72,75.86,WEST;Bhopal,23.26,77.41,WEST;Gwalior,26.22,78.18,WEST;Jabalpur,23.18,79.95,WEST;Sagar,23.84,78.74,WEST;Rewa,24.54,81.3,WEST;Jaipur,26.91,75.79,WEST;Jodhpur,26.24,73.02,WEST;Bikaner,28.02,73.31,WEST;Jaisalmer,26.91,70.91,WEST;Kota,25.18,75.83,WEST;Udaipur,24.58,73.68,WEST;Ahmedabad,23.03,72.58,WEST;Rajkot,22.3,70.8,WEST;Bhuj,23.25,69.67,WEST;Surat,21.17,72.83,WEST;Mumbai,19.08,72.88,WEST;Pune,18.52,73.86,WEST;Nashik,20,73.78,WEST;Nagpur,21.15,79.09,WEST;Aurangabad,19.88,75.34,WEST;Solapur,17.67,75.91,WEST;Kolhapur,16.7,74.24,WEST;Goa,15.49,73.83,WEST;Raipur,21.25,81.63,WEST;Bilaspur,22.08,82.15,WEST;Jagdalpur,19.08,82.02,WEST;Patna,25.61,85.14,EAST;Hajipur,25.69,85.21,EAST;Buxar,25.56,83.98,EAST;Gaya,24.79,85,EAST;Muzaffarpur,26.12,85.39,EAST;Purnea,25.78,87.48,EAST;Bhagalpur,25.24,86.98,EAST;Ranchi,23.34,85.31,EAST;Dhanbad,23.8,86.43,EAST;Jamshedpur,22.8,86.2,EAST;Kolkata,22.57,88.36,EAST;Siliguri,26.73,88.4,EAST;Malda,25.01,88.14,EAST;Bhubaneswar,20.3,85.82,EAST;Sambalpur,21.47,83.97,EAST;Balasore,21.49,86.93,EAST;Berhampur,19.31,84.79,EAST;Guwahati,26.14,91.74,EAST;Dibrugarh,27.47,94.91,EAST;Shillong,25.57,91.88,EAST;Imphal,24.82,93.95,EAST;Agartala,23.83,91.28,EAST;Aizawl,23.73,92.72,EAST;Kohima,25.67,94.11,EAST;Itanagar,27.08,93.61,EAST;Gangtok,27.33,88.61,EAST;Hyderabad,17.39,78.49,SOUTH;Adilabad,19.66,78.53,SOUTH;Nizamabad,18.67,78.1,SOUTH;Warangal,17.97,79.59,SOUTH;Vijayawada,16.51,80.65,SOUTH;Visakhapatnam,17.69,83.22,SOUTH;Kurnool,15.83,78.04,SOUTH;Nellore,14.44,79.99,SOUTH;Tirupati,13.63,79.42,SOUTH;Bengaluru,12.97,77.59,SOUTH;Belagavi,15.85,74.5,SOUTH;Hubballi,15.36,75.12,SOUTH;Vijayapura,16.83,75.71,SOUTH;Kalaburagi,17.33,76.83,SOUTH;Mangaluru,12.91,74.86,SOUTH;Mysuru,12.3,76.64,SOUTH;Chennai,13.08,80.27,SOUTH;Salem,11.66,78.15,SOUTH;Coimbatore,11.02,76.96,SOUTH;Madurai,9.93,78.12,SOUTH;Tirunelveli,8.73,77.7,SOUTH;Kochi,9.93,76.27,SOUTH;Kozhikode,11.26,75.78,SOUTH;Thiruvananthapuram,8.52,76.94,SOUTH'.split(';').map(s=>{const [name,lat,lng,zone]=s.split(',');return {name,lat:+lat,lng:+lng,zone}});
+function offlinePoint(lat,lng){
+ if(lat==null||lng==null||lat===''||lng==='')return null;
+ lat=Number(lat);lng=Number(lng);if(!validIndiaFastagPoint(lat,lng))return null;
+ let best=null,dist=Infinity;for(const p of ET_ZONE_ANCHORS){const d=(p.lat-lat)**2+((p.lng-lng)*Math.cos(lat*Math.PI/180))**2;if(d<dist){best=p;dist=d;}}
+ return best&&dist<16?best:null;
+}
 function truckZone(trip,loc,truckRecord){
- // EMPTY vehicles may have no active trip and no GPS row. Use the fleet truck directly.
  const tr=truckRecord||truck(trip?.truck_id||loc?.truck_id);
- const vehicle=clean(tr?.truck_number).toUpperCase();
- const f=(etFastagRows||[]).find(x=>clean(x.t?.truck_number).toUpperCase()===vehicle);
- const ft=f?.time?new Date(f.time).getTime():NaN;
- const lt=loc?.timestamp||loc?.recorded_at||loc?.created_at;
- const gt=lt?new Date(lt).getTime():NaN;
- const fastagZone=zoneText(f?.geo?.state)||zoneText([f?.geo?.district,f?.geo?.place,f?.geo?.label].join(", "));
- const gpsKey=(loc?.latitude!=null&&loc?.longitude!=null)?coordKey(loc.latitude,loc.longitude):"";
- const gpsZone=(gpsKey&&etGpsZoneCache.get(gpsKey))||zoneText([loc?.state,loc?.district,loc?.location,loc?.address].join(", "));
- // Prefer the most recent known point, but never use a destination as a location.
- if(Number.isFinite(ft)&&(!Number.isFinite(gt)||ft>gt))return fastagZone||gpsZone||"";
- return gpsZone||fastagZone||zoneText(trip?.current_location)||"";
+ const f=(etFastagRows||[]).find(x=>String(x.t?.id)===String(tr?.id)&&x.hasLocation);
+ const gps=emptyUnloadingZone(loc?.state)||emptyUnloadingZone(loc?.location)||emptyUnloadingZone(loc?.address)||offlinePoint(loc?.latitude,loc?.longitude)?.zone;
+ const fast=emptyUnloadingZone(f?.geo?.state)||offlinePoint(f?.lat,f?.lng)?.zone;
+ const ft=Date.parse(f?.time),gt=Date.parse(loc?.timestamp||loc?.recorded_at||loc?.created_at);
+ const live=Number.isFinite(ft)&&(!Number.isFinite(gt)||ft>gt)?fast||gps:gps||fast;
+ if(statusOf(trip)==='EMPTY')return emptyUnloadingZone(lastUnloadingPoint(tr?.id))||live||emptyUnloadingZone(emptyFromValue(tr?.id))||'UNKNOWN';
+ return live||emptyUnloadingZone(trip?.current_location)||emptyUnloadingZone(trip?.origin||trip?.from_location||trip?.loading_point)||emptyUnloadingZone(lastUnloadingPoint(tr?.id))||'UNKNOWN';
 }
 
 function coordKey(lat,lon){return `${Number(lat).toFixed(3)},${Number(lon).toFixed(3)}`}
@@ -336,18 +351,6 @@ function preferMainPlace(a,displayName){
  return candidates[0]||"";
 }
 
-async function googleGeocodePoint(lat,lng){
- const key=googleRoadsApiKey();
- if(!key)throw new Error("Roads/Geocoding API key is not configured");
- const la=Number(lat),lo=Number(lng);
- if(!Number.isFinite(la)||!Number.isFinite(lo))throw new Error("Invalid coordinates");
- const url=`https://maps.googleapis.com/maps/api/geocode/json?latlng=${encodeURIComponent(`${la},${lo}`)}&key=${encodeURIComponent(key)}`;
- const res=await fetch(url);
- if(!res.ok)throw new Error(`GEOCODING_HTTP_${res.status}`);
- const data=await res.json();
- if(data?.status==="OK" && Array.isArray(data.results) && data.results.length)return data.results;
- throw new Error(data?.error_message||data?.status||"GEOCODER_FAILED");
-}
 function googleAddressParts(results){
  const comps=(results||[]).flatMap(x=>x.address_components||[]);
  const pick=(types)=>{
@@ -364,50 +367,10 @@ function googleAddressParts(results){
   formatted:clean(results?.[0]?.formatted_address||"")
  };
 }
-async function reverseGeocodeGPS(lat,lon){
- const key=coordKey(lat,lon);
- if(gpsPlaceCache.has(key))return gpsPlaceCache.get(key);
- try{
-  const results=await googleGeocodePoint(lat,lon);
-  const a=googleAddressParts(results);
-  const name=a.place||a.district||a.formatted||"";
-  if(name)gpsPlaceCache.set(key,name);
-  return name;
- }catch(e){
-  console.warn("[EKTA TRACKING] Google reverse geocoding unavailable:",e.message);
-  return "";
- }
-}
-
+async function reverseGeocodeGPS(lat,lon){const p=offlinePoint(lat,lon);return p?'Near '+p.name+' (approx.)':'';}
 async function hydrateGPSPlaces(){
- const points=(gpsLocations||[]).filter(x=>
-  x?.latitude!=null && x?.longitude!=null &&
-  Number.isFinite(Number(x.latitude)) && Number.isFinite(Number(x.longitude)) &&
-  !(Number(x.latitude)===0 && Number(x.longitude)===0)
- );
-
- // Resolve newest points first. This preserves Current Location priority,
- // while also hydrating history so Old Location has a readable place.
- points.sort((a,b)=>new Date(b.recorded_at||b.created_at||0)-new Date(a.recorded_at||a.created_at||0));
-
- let changed=false,next=0;
- const workers=Array.from({length:3},async()=>{
-  while(next<points.length){
-   const i=next++,x=points[i];
-   const key=coordKey(x.latitude,x.longitude);
-   let place=gpsPlaceCache.get(key)||"";
-   if(!place){
-    for(let attempt=0;attempt<3&&!place;attempt++){
-     place=await reverseGeocodeGPS(x.latitude,x.longitude);
-     if(!place && attempt<2)await new Promise(r=>setTimeout(r,300*(attempt+1)));
-    }
-   }
-   if(place && x.location!==place){x.location=place;changed=true;}
-   if(i%5===0)await new Promise(r=>setTimeout(r,80));
-  }
- });
- await Promise.all(workers);
- if(changed||etGpsZoneCache.size)render();
+ for(const x of gpsLocations||[]){if(!clean(x.location)){const p=offlinePoint(x.latitude,x.longitude);if(p)x.location='Near '+p.name+' (approx.)';}}
+ render();
 }
 
 /* ========================= 3. STATUS ENGINE ================ */
@@ -1455,7 +1418,7 @@ function render(){
  if(alertView){
   body.innerHTML=data.length?data.map(r=>{
    const record=breakdownRecordForTruck(r.t.id),event=activeBreakdown(record);
-   return `<tr><td><span class="zone et-zone-${esc(clean(r.truckZone).toLowerCase())}">${esc(r.truckZone||"—")}</span></td><td><span class="et-truck">${esc(r.t.truck_number||"—")}</span></td><td>${esc(r.trip?.trip_number||"—")}</td><td>${esc(r.p?.name||"—")}</td><td>${esc(r.trip?.from_location||"—")} → ${esc(r.trip?.to_location||r.trip?.destination||"—")}</td><td>${badge(r.status,false,true)}</td><td>${esc(fmtDT(event.started_at))}</td><td><strong data-breakdown-start="${esc(event.started_at)}">${esc(breakdownDuration(event.started_at))}</strong></td><td>${esc(event.reason||"—")}</td><td><button type="button" class="et-billing-edit" onclick="event.stopPropagation();window.EktaTracking.resolveBreakdown('${esc(record.id)}')">✓ Mark Repaired</button></td></tr>`;
+   return `<tr><td><span title="Zone from stored place or approximate offline coordinates; origin/history fallback" class="zone et-zone-${esc(clean(r.truckZone).toLowerCase())}">${esc(r.truckZone||"—")}</span></td><td><span class="et-truck">${esc(r.t.truck_number||"—")}</span></td><td>${esc(r.trip?.trip_number||"—")}</td><td>${esc(r.p?.name||"—")}</td><td>${esc(r.trip?.from_location||"—")} → ${esc(r.trip?.to_location||r.trip?.destination||"—")}</td><td>${badge(r.status,false,true)}</td><td>${esc(fmtDT(event.started_at))}</td><td><strong data-breakdown-start="${esc(event.started_at)}">${esc(breakdownDuration(event.started_at))}</strong></td><td>${esc(event.reason||"—")}</td><td><button type="button" class="et-billing-edit" onclick="event.stopPropagation();window.EktaTracking.resolveBreakdown('${esc(record.id)}')">✓ Mark Repaired</button></td></tr>`;
   }).join(""):'<tr><td colspan="10" class="empty">No active vehicle breakdowns.</td></tr>';
   if(etScrollWrap){etScrollWrap.scrollTop=etSavedTop;etScrollWrap.scrollLeft=etSavedLeft;}
   cards();alerts();updateBreakdownTimers();return;
@@ -1474,7 +1437,7 @@ function render(){
   const gps=useFastag?"FASTag":(gpsHasCoords?"GPS":(current!=="—"?"MANUAL":"—"));
   const last=useFastag?fmtDT(fastag.time):(gpsTime?fmtDT(gpsTime):"—");
    return `<tr tabindex="0" data-id="${esc(r.t.id)}" onclick="window.EktaTracking.selectTruck('${esc(r.t.id)}')" ondblclick="window.EktaTracking.openTruck('${esc(r.t.id)}')" onkeydown="window.EktaTracking.rowKey(event,'${esc(r.t.id)}')">
-   <td><span class="zone et-zone-${esc(clean(r.truckZone).toLowerCase())}">${esc(r.truckZone||"—")}</span></td>
+   <td><span title="Zone from stored place or approximate offline coordinates; origin/history fallback" class="zone et-zone-${esc(clean(r.truckZone).toLowerCase())}">${esc(r.truckZone||"—")}</span></td>
    ${emptyView?`<td class="et-last-unload" title="${esc(lastUnloadingPoint(r.t.id))}"><span>${esc(lastUnloadingPoint(r.t.id))}</span></td>`:""}
    <td class="et-truck-avatar-cell">${trackingTruckDriverAvatar(r)}</td>
    <td class="et-trip-internal">${esc(r.trip?.trip_number||"—")}</td>
@@ -2677,26 +2640,7 @@ async function refreshFleetMap(){rememberFleetCamera();await loadAll();if($("etF
 ============================================================================ */
 function waitFastag(ms){return new Promise(resolve=>setTimeout(resolve,ms))}
 async function reverseFastagLocation(lat,lng){
- const key=`${Number(lat).toFixed(5)},${Number(lng).toFixed(5)}`;
- if(etFastagGeoCache.has(key))return etFastagGeoCache.get(key);
- const fallback={place:"Nearby location",district:"—",state:"—",label:"Location unavailable"};
- let lastError="";
- for(let attempt=0;attempt<4;attempt++){
-  try{
-   const results=await googleGeocodePoint(lat,lng);
-   const a=googleAddressParts(results);
-   const place=a.place||a.district||a.formatted||"Nearby location";
-   const out={place,district:a.district||"—",state:a.state||"—",label:[place,a.district,a.state].filter(Boolean).join(", ")};
-   etFastagGeoCache.set(key,out);
-   return out;
-  }catch(e){
-   lastError=String(e?.message||e||"GEOCODER_FAILED");
-   if(!/OVER_QUERY_LIMIT|UNKNOWN_ERROR/i.test(lastError))break;
-   await waitFastag(400*(attempt+1));
-  }
- }
- console.warn("[EKTA TRACKING] Google FASTag reverse geocode unavailable:",lastError);
- return fallback;
+ const p=offlinePoint(lat,lng);return p?{place:'Near '+p.name+' (approx.)',district:'—',state:'—',label:'Near '+p.name+' (approx.)'}:{place:'Location unavailable',district:'—',state:'—',label:'Location unavailable'};
 }
 function validIndiaFastagPoint(lat,lng){return Number.isFinite(lat)&&Number.isFinite(lng)&&lat>=6&&lat<=38.5&&lng>=68&&lng<=98.5}
 function fastagAgeNotice(time){const ms=Date.parse(time);if(!Number.isFinite(ms))return "FASTag timestamp unavailable";const hours=(Date.now()-ms)/3600000;return hours>24?`Last toll crossing ${Math.floor(hours/24)} day(s) ago — not live GPS`:"FASTag toll crossing — not live GPS"}
@@ -4254,6 +4198,7 @@ async function ektaLoadMasterLocations(){
    result.push(...(data||[]));if(!data||data.length<1000)break;
   }
   ektaMasterPlaces=result;
+  if($("trackingModule")?.style.display!=="none"&&$("etRows"))render();
  }catch(e){console.warn('[EKTA] Location master read unavailable:',e.message)}
 }
 function ektaImportCell(row,patterns){
