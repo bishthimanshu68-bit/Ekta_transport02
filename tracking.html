@@ -1581,7 +1581,7 @@
 
             <div class="ph">
                 <b id="etListTitle">Tracking — All Trucks</b>
-                <div class="et-notify-actions"><span class="mini" id="etCountText"></span><button type="button" id="etStatusNotifyBtn" class="btn primary" style="display:none" onclick="window.EktaTracking.sendStatusNotification()">🔔 Send Notification</button></div>
+                <div class="et-notify-actions"><span class="mini" id="etCountText"></span><button type="button" id="etAppNotifyBtn" class="btn" aria-expanded="false" aria-controls="etBellPanel" onclick="window.EktaTracking.toggleHeaderPanel('app')">📱 App Notifications <span class="et-head-count" id="etAppNotifyCount">0</span></button><button type="button" id="etStatusNotifyBtn" class="btn primary" style="display:none" onclick="window.EktaTracking.sendStatusNotification()">🔔 Send Notification</button></div>
             </div>
 
             <div class="tablewrap">

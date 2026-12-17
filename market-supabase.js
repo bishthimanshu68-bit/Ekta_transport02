@@ -2,6 +2,8 @@
 (function(){
 'use strict';
 let owners=[],vehicles=[],journeys=[],ready=false,loading=false,partyIndex=[];
+const marketSyncChannel=typeof BroadcastChannel!=="undefined"?new BroadcastChannel("ekta-market-trips-v1"):null;
+let syncPending=false;
 const $=id=>document.getElementById(id);
 const getClient=()=>{
  if(window.supabaseClient?.from)return window.supabaseClient;
@@ -18,10 +20,13 @@ const marketTripMeta=notes=>{const m=norm(notes).match(/\[MARKET_PARTY_META:([A-
 const tripFrom=row=>({...marketTripMeta(row.notes),id:row.id,truckId:row.vehicle_id,number:vehicles.find(v=>v.id===row.vehicle_id)?.number||'',party:row.party_name||'',from:row.from_location||'',to:row.to_location||'',status:norm(row.trip_status).toUpperCase()||'PROGRAM',date:row.program_date||'',loadingDate:row.loading_date||'',lrDate:row.lr_date||'',reportingDate:row.reporting_date||'',unloadingDate:row.unloading_date||'',lr:row.lr_number||'',expected:row.expected_arrival_date||'',currentLocation:row.current_location||'',hire:row.hire_freight||'',freight:row.customer_freight||'',notes:row.notes||'',updatedAt:row.updated_at||row.created_at||''});
 function message(msg,error=false){let e=$('marketDbStatus');if(!e){e=document.createElement('div');e.id='marketDbStatus';e.setAttribute('role','status');e.style.cssText='margin:8px 0;padding:10px 12px;border-radius:8px;font-size:12px;font-weight:650';const host=document.querySelector('.market-toolbar');host?.after(e);}e.textContent=msg;e.style.background=error?'#fff0f0':'#eaf7ef';e.style.color=error?'#ad2434':'#17653e';}
 async function query(table){const {data,error}=await db().from(table).select('*').limit(5000);if(error)throw new Error(table+': '+error.message);return data||[];}
-async function reload(){if(loading)return;loading=true;ready=false;message('Connecting to Supabase…');try{const o=await query('market_transporters');const v=await query('market_vehicles');owners=o.map(ownerFrom);vehicles=v.map(truckFrom);const t=await query('market_trips');journeys=t.map(tripFrom);try{partyIndex=await query('parties')}catch(e){console.warn('Party status lookup unavailable',e);partyIndex=[]}for(const trip of journeys){if(trip.partyStatus)continue;const p=partyIndex.find(p=>[p.party_name,p.name].some(n=>norm(n)&&norm(trip.party).includes(norm(n))));if(p)trip.partyStatus=norm(p.party_type||p.type||p.category)}ready=true;message('Supabase connected • '+owners.length+' Market Owners • '+vehicles.length+' Market Trucks • '+journeys.length+' Trips');ownerRender();truckRender();marketRender(typeof marketActiveStatus==='string'?marketActiveStatus:'EMPTY');}catch(e){console.error('[Market Supabase]',e);message('NOT CONNECTED — '+e.message+' No records will be saved to browser storage.',true);}finally{loading=false;}}
+async function marketLoadParties(){const rows=[];for(let offset=0;;offset+=1000){const r=await db().from('parties').select('*').order('id').range(offset,offset+999);if(r.error)throw r.error;rows.push(...(r.data||[]));if((r.data||[]).length<1000)return rows;}}
+window.marketProgramParties=()=>partyIndex;
+window.marketProgramLocationSearch=async q=>{const {data,error}=await db().from('ekta_location_master').select('location_name,district,state').ilike('location_name',q.replace(/[%_]/g,'')+'%').order('location_name').limit(35);if(error)throw error;return data||[]};
+async function reload(){if(loading)return;loading=true;ready=false;message('Connecting to Supabase…');try{const o=await query('market_transporters');const v=await query('market_vehicles');owners=o.map(ownerFrom);vehicles=v.map(truckFrom);const t=await query('market_trips');journeys=t.map(tripFrom);try{partyIndex=await marketLoadParties()}catch(e){console.warn('Party status lookup unavailable',e);partyIndex=[]}for(const trip of journeys){if(trip.partyStatus)continue;const p=partyIndex.find(p=>[p.party_name,p.name].some(n=>norm(n)&&norm(trip.party).includes(norm(n))));if(p)trip.partyStatus=norm(p.party_type||p.type||p.category)}ready=true;message('Supabase connected • '+owners.length+' Market Owners • '+vehicles.length+' Market Trucks • '+journeys.length+' Trips');ownerRender();truckRender();marketRender(typeof marketActiveStatus==='string'?marketActiveStatus:'EMPTY');}catch(e){console.error('[Market Supabase]',e);message('NOT CONNECTED — '+e.message+' No records will be saved to browser storage.',true);}finally{loading=false;if(syncPending){syncPending=false;reload();}}}
 function mustReady(){if(!ready){message('Supabase not ready. Please fix the connection before entering real data.',true);return false;}return true;}
 function fail(e){console.error('[Market Supabase Save]',e);alert('Supabase save FAILED. Nothing was saved locally. '+(e?.message||e));}
-async function write(table,payload,id){const c=db();const r=id?await c.from(table).update(payload).eq('id',id).select():await c.from(table).insert(payload).select();if(r.error)throw new Error(table+': '+r.error.message);if(!r.data?.length)throw new Error(table+': No saved row returned. Check RLS SELECT/INSERT/UPDATE policies.');return r.data[0];}
+async function write(table,payload,id){const c=db();const r=id?await c.from(table).update(payload).eq('id',id).select():await c.from(table).insert(payload).select();if(r.error)throw new Error(table+': '+r.error.message);if(!r.data?.length)throw new Error(table+': No saved row returned. Check RLS SELECT/INSERT/UPDATE policies.');if(table==='market_trips')marketSyncChannel?.postMessage("changed");return r.data[0];}
 ownerLoad=()=>owners;
 truckLoad=()=>vehicles;
 marketTripLoad=()=>journeys;
@@ -32,6 +37,7 @@ truckSave=async function(e){e.preventDefault();if(!mustReady())return;const sele
 const rateKey=s=>norm(s).toUpperCase().replace(/[^A-Z0-9]/g,'').replace(/^VIJAYWADA$/,'VIJAYAWADA').replace(/^BENGALURU$/,'BANGALORE');
 const rateSize=s=>(norm(s).toUpperCase().match(/^\s*(32|34|36)(?=$|[^0-9])/)||[])[1]||'';
 let selectedRates=[],ratePartyId='',rateRequest=0,rateSuggestRequest=0;
+window.marketProgramRatePlaces=()=>selectedRates.flatMap(r=>[r.from_location,r.destination]);
 window.marketRateReset=()=>{++rateRequest;++rateSuggestRequest;selectedRates=[];ratePartyId='';const hint=$('mpRateHint');if(hint)hint.textContent='';const freight=$('mpFreight');if(freight){if(freight.dataset.autoRate==='yes')freight.value='';freight.dataset.autoRate='no'}const cat=$('mpCategory');if(cat)cat.innerHTML='<option value="">Select later / Auto match</option>';};
 window.marketPartySelected=async function(p){
  window.marketRateReset();const type=norm(p.party_type||p.type||p.category),hint=$('mpRateHint');
@@ -47,7 +53,7 @@ window.marketPartySelected=async function(p){
  hint.textContent=selectedRates.length?selectedRates.length+' active Party Rates loaded. Select route and category.':'No active rates for this Party / Branch.';
  window.marketRateSuggest();
 };
-window.marketRateSuggest=async function(){
+window.marketRateSuggest=async function(){try{
  const req=++rateSuggestRequest,hint=$('mpRateHint'),freight=$('mpFreight');if(!hint||!freight)return;
  if(!marketPartyChoice||ratePartyId!==String(marketPartyChoice.id))return;
  const from=rateKey($('mpFrom').value),to=rateKey($('mpTo').value),cat=norm($('mpCategory').value),date=norm($('mpDate').value)||new Date().toLocaleDateString('en-CA');
@@ -63,6 +69,7 @@ window.marketRateSuggest=async function(){
  }
  const rate=latest[0];if(!freight.value||freight.dataset.autoRate==='yes'){freight.value=rate.rate;freight.dataset.autoRate='yes'}
  hint.textContent='✓ Rate List: '+norm(rate.vehicle_category)+' • ₹'+Number(rate.rate).toLocaleString('en-IN')+' (provisional)';
+}finally{window.marketSyncForm?.()}
 };
 marketProgramSave=async function(e){e.preventDefault();if(!mustReady())return;const g=id=>norm($(id).value),vehicle=vehicles.find(v=>v.id===g('mpTruck'));if(!vehicle)return alert('Select an available Market Truck.');if(g('mpParty')&&!marketPartyChoice)return alert('Select Party / Branch from suggestions or leave blank.');if(!g('mpFrom')||!g('mpTo'))return alert('Loading Point and Destination are required.');if(journeys.some(t=>t.truckId===vehicle.id&&!['COMPLETED','CANCELLED'].includes(t.status)))return alert('This truck has an active trip.');const stamp=Date.now();const payload={trip_number:'MKT-'+stamp,vehicle_id:vehicle.id,transporter_id:vehicle.ownerId,party_name:g('mpPartySelected')||null,from_location:g('mpFrom'),to_location:g('mpTo'),trip_status:'PROGRAM',program_date:g('mpDate')||null,expected_arrival_date:g('mpExpected')||null,lr_number:g('mpLR')||null,customer_freight:g('mpFreight')?Number(g('mpFreight')):null,hire_freight:g('mpHire')?Number(g('mpHire')):null,notes:(g('mpNotes')+'\n[MARKET_PARTY_META:'+btoa(unescape(encodeURIComponent(JSON.stringify({partyId:marketPartyChoice?.id||null,partyStatus:g('mpPartyType'),category:g('mpCategory'),weight:g('mpWeight'),haier:g('mpHaier')})))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')+']').trim()};try{await write('market_trips',payload);marketProgramClose();await reload();marketRender('PROGRAM');}catch(err){fail(err)}};
 // Same quick-date stage interaction as original tracking.js (PROGRAM/LOADING -> RUNNING).
@@ -128,6 +135,8 @@ truckFormOpen=function(id){if(!mustReady())return;oldTruckOpen(id);};
 const hint=$('marketHint');if(hint)hint.textContent='Market data is stored in Supabase. Own fleet data is separate.';
 const refresh=[...document.querySelectorAll('button')].find(b=>b.textContent.includes('Refresh'));
 if(refresh)refresh.onclick=()=>reload();
+if(marketSyncChannel)marketSyncChannel.onmessage=()=>{if(loading)syncPending=true;else reload();};
+window.addEventListener("focus",()=>{if(loading)syncPending=true;else reload();});
 window.EktaMarketSupabase={reload,connected:()=>ready};
 reload();
 })();

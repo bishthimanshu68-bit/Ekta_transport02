@@ -206,7 +206,7 @@ body.market-drawer-active{overflow:hidden}
 #marketStageBackdrop .market-stage-info label:last-child{grid-column:1/-1}
 #marketStageBackdrop .market-stage-info input[readonly]{background:#f6f8fb;color:#41536a}
 @media(max-width:520px){#marketStageBackdrop .market-stage-info{grid-template-columns:1fr}#marketStageBackdrop .market-stage-info label:last-child{grid-column:auto}}
-</style></head><body><section class="market-page" id="etMarketPage">
+</style><style>#marketProgramBackdrop .market-side-head{padding:9px 12px;background:#e4efff;color:#174b91;font-weight:800;border-radius:7px}#marketProgramBackdrop .market-hire-head{background:#fff0d9;color:#925600}#marketProgramBackdrop .market-margin{display:flex;justify-content:space-between;padding:10px;background:#edf5f2;border-radius:7px}#marketProgramBackdrop .formgrid{grid-template-columns:repeat(2,minmax(0,1fr))}</style></head><body><section class="market-page" id="etMarketPage">
 <div class="inner">
 <div class="top">
 <div class="title"><h1>MARKET / HIRED VEHICLES</h1><p>Outside transporters • Reusable vehicles • Trip-wise history</p></div>
@@ -356,6 +356,7 @@ function marketStatus(button){
                            required>
                 </div>
 
+<div class="market-side-head">EKTA TRANSPORT</div><div class="market-side-head market-hire-head" id="mpOwnerHeading">MARKET TRANSPORTER</div>
                 <div class="field typeahead">
                     <div class="party-label-row">
                         <label>Party (can complete later)</label>
@@ -368,6 +369,7 @@ function marketStatus(button){
                          id="mpPartyResults"></div>
                 </div>
 
+<div class="field"><label>Party / Branch (Auto)</label><input class="readonly" id="mirror_mpParty" readonly></div>
                 <div class="field">
                     <label>Party Type</label>
                     <input id="mpPartyType"
@@ -375,21 +377,27 @@ function marketStatus(button){
                            readonly>
                 </div>
 
+<div class="field"><label>Party Type (Auto)</label><input class="readonly" id="mirror_mpPartyType" readonly></div>
                 <div class="field">
                     <label>Loading Point / From (optional)</label>
                     <input id="mpFrom" autocomplete="off" oninput="window.marketRateSuggest?.()"
                            placeholder="e.g. NOIDA">
                 </div>
 
+<div class="field"><label>Loading Point / From (Auto)</label><input class="readonly" id="mirror_mpFrom" readonly></div>
                 <div class="field">
                     <label>Destination / To (optional)</label>
                     <input id="mpTo" autocomplete="off" oninput="window.marketRateSuggest?.()"
                            placeholder="e.g. PUNE">
                 </div>
 
+<div class="field"><label>Destination / To (Auto)</label><input class="readonly" id="mirror_mpTo" readonly></div>
                 <div class="field" id="mpCategoryWrap"><label>Rate List Category (optional)</label><select id="mpCategory" onchange="window.marketRateSuggest?.()"><option value="">Select later / Auto match</option><option value="32FT">32FT</option><option value="34FT">34FT</option><option value="36FT">36FT</option></select><div id="mpVehicleHint" style="font-size:11px;color:#176a55;margin-top:5px"></div></div>
+<div class="field"><label>Rate List Category (Auto)</label><input class="readonly" id="mirror_mpCategory" readonly></div>
                 <div class="field" id="mpHaierWrap"><label>Haier Billing (optional)</label><select id="mpHaier"><option value="">Select later</option><option value="HAIER_TO_HAIER">Haier to Haier</option><option value="HAIER_TO_OTHER">Haier to Other</option></select></div>
+<div class="field"><label>Haier Billing (Auto)</label><input class="readonly" id="mirror_mpHaier" readonly></div>
                 <div class="field" id="mpWeightWrap"><label>Weight (Ton) — optional</label><input id="mpWeight" type="number" min="0" step="0.01" placeholder="Enter weight in Ton"></div>
+<div class="field"><label>Weight (Ton) (Auto)</label><input class="readonly" id="mirror_mpWeight" readonly></div>
                 <div class="field">
                     <label>Trip Freight / Revenue (₹) — Optional / Provisional</label>
                     <input id="mpFreight" oninput="this.dataset.autoRate='no'"
@@ -399,6 +407,8 @@ function marketStatus(button){
                            placeholder="Optional — confirm after LR"><div id="mpRateHint" style="font-size:11px;color:#176a55;margin-top:5px"></div>
                 </div>
 
+<div class="field"><label>Market Hire Freight (₹)</label><input id="mpHire" type="number" min="0" step="0.01" placeholder="Enter agreed hire freight"></div>
+<div class="field full market-margin"><b>Gross Margin (before expenses)</b><strong id="mpMargin">—</strong></div>
                 <div class="field full">
                     <label>Remarks</label>
                     <textarea id="mpNotes"
@@ -426,7 +436,7 @@ function marketStatus(button){
 
             </div>
 
-        <div hidden><select id="mpTruck"></select><input id="mpDriver"><input id="mpMobile"><input id="mpPartySelected"><input id="mpExpected"><input id="mpLR"><input id="mpHire"></div></form></div></div><script>
+        <div hidden><select id="mpTruck"></select><input id="mpDriver"><input id="mpMobile"><input id="mpPartySelected"><input id="mpExpected"><input id="mpLR"></div></form></div></div><script>
 /* Market-only browser preview. No writes to Supabase or owned-fleet records. */
 const MARKET_TRIP_KEY='ekta_market_trips_preview_v1';
 let marketActiveStatus='EMPTY';
@@ -444,7 +454,7 @@ function marketProgramOpen(){
 
 function marketTruckSearch(){
  const input=document.getElementById('mpTruckSearch'),box=document.getElementById('mpTruckSuggestions'),q=input.value.trim().toLowerCase();
- document.getElementById('mpTruck').value='';box.replaceChildren();
+ document.getElementById('mpTruck').value='';marketSyncForm();box.replaceChildren();
  if(!q){box.classList.remove('show');return}
  const active=new Set(marketTripLoad().filter(x=>!['COMPLETED','CANCELLED'].includes(x.status)).map(x=>x.truckId));
  const matches=truckLoad().filter(t=>!active.has(t.id)&&[t.number,ownerLoad().find(o=>o.id===t.ownerId)?.transport].some(x=>String(x||'').toLowerCase().includes(q))).slice(0,25);
@@ -455,35 +465,35 @@ function marketProgramPartyChanged(){document.getElementById('mpPartyType').valu
 
 
 function marketProgramClose(){document.getElementById('marketProgramBackdrop').classList.remove('open')}
-function marketProgramTruckChanged(){const t=truckLoad().find(x=>x.id===document.getElementById('mpTruck').value);document.getElementById('mpDriver').value=t?.driver||'';document.getElementById('mpMobile').value=t?.mobile||''}
+function marketProgramTruckChanged(){const t=truckLoad().find(x=>x.id===document.getElementById('mpTruck').value);document.getElementById('mpDriver').value=t?.driver||'';document.getElementById('mpMobile').value=t?.mobile||'';marketSyncForm()}
 let marketPartyChoice=null,marketPartySeq=0;
-function marketPartySearch(){
- const q=document.getElementById('mpParty').value.trim(),box=document.getElementById('mpPartyResults');
- marketPartyChoice=null;document.getElementById('mpPartySelected').value='';box.replaceChildren();
- if(!q){box.style.display='none';return}
- const S=window.supabaseClient;if(!S?.from){box.style.display='none';return}
- const seq=++marketPartySeq;clearTimeout(window._marketPartyTimer);
- window._marketPartyTimer=setTimeout(async()=>{
-  try{
-   const r=await S.from('parties').select('*').limit(1000);if(r.error)throw r.error;
-   if(seq!==marketPartySeq)return;
-   const matches=(r.data||[]).filter(p=>{
-    const code=String(p.party_code??p.code??'').toLowerCase(),name=String(p.party_name??p.name??'').toLowerCase(),branch=String(p.location??p.city??p.branch??'').toLowerCase();
-    const term=q.toLowerCase();return code.includes(term)||name.includes(term)||branch.includes(term);
-   }).slice(0,25);
-   box.replaceChildren();
-   for(const p of matches){
-    const code=p.party_code??p.code??'',name=p.party_name??p.name??'',city=p.location??p.city??p.branch??'';
-    const label=[code,name,city].filter(Boolean).join(' ');
-    const b=document.createElement('button');b.type='button';b.textContent=label;
-    b.onclick=()=>{marketPartyChoice={id:p.id,label};document.getElementById('mpParty').value=String(code||name);document.getElementById('mpPartySelected').value=label;document.getElementById('mpPartyType').value=String(p.party_type??p.type??p.category??'');box.style.display='none';box.classList.remove('show');window.marketPartySelected?.(p)};
-    box.append(b);
-   }
-   box.style.display=matches.length?'block':'none';box.classList.toggle('show',matches.length>0);
-  }catch(e){console.warn('Market party lookup unavailable:',e)}
- },250);
+const marketClean=v=>String(v??'').trim();
+function partySearchTokens(value){return marketClean(value).toLowerCase().replace(/[^a-z0-9]+/g," ").split(/\s+/).filter(Boolean)}
+function partySearchMatch(p,query){
+ const words=partySearchTokens(query);
+ const text=partySearchTokens([p.party_code,p.name,p.party_type,p.city,p.zone].join(" ")).join(" ");
+ const compact=text.replace(/ /g,"");
+ return words.every(w=>text.includes(w)||compact.includes(w));
 }
-
+function partySearchRank(p,query){
+ const q=marketClean(query).toLowerCase(),code=marketClean(p.party_code).toLowerCase(),name=marketClean(p.name).toLowerCase(),city=marketClean(p.city).toLowerCase();
+ const tokens=partySearchTokens(q),codeBase=code.split(/[^a-z0-9]+/)[0];
+ let rank=0;
+ if(q===code||q===name)rank+=100;
+ if(tokens.includes(codeBase))rank+=50;
+ if(tokens.some(t=>city===t))rank+=35;
+ if(tokens.some(t=>name.startsWith(t)))rank+=15;
+ if(code.startsWith(q))rank+=10;
+ return rank;
+}
+function marketPartySearch(){
+ const input=document.getElementById('mpParty'),box=document.getElementById('mpPartyResults'),q=input.value.trim();
+ marketPartyChoice=null;document.getElementById('mpPartySelected').value='';box.replaceChildren();
+ const rows=(window.marketProgramParties?.()||[]).map(p=>({...p,party_code:p.party_code??p.code,name:p.name??p.party_name,city:p.city??p.location??p.branch,party_type:p.party_type??p.type??p.category}));
+ const matches=q?rows.filter(p=>marketClean(p.status||'Active').toLowerCase()!=='inactive'&&partySearchMatch(p,q)).sort((a,b)=>partySearchRank(b,q)-partySearchRank(a,q)||marketClean(a.party_code).localeCompare(marketClean(b.party_code))||marketClean(a.city).localeCompare(marketClean(b.city))).slice(0,30):[];
+ for(const p of matches){const label=[p.party_code,p.name,p.city].filter(Boolean).join(' ');const b=document.createElement('button');b.type='button';b.textContent=label+' • '+(p.party_type||'');b.onclick=()=>{marketPartyChoice={id:p.id,label};input.value=label;document.getElementById('mpPartySelected').value=label;document.getElementById('mpPartyType').value=p.party_type||'';box.style.display='none';box.classList.remove('show');window.marketPartySelected?.(p);marketSyncForm()};box.append(b)}
+ box.style.display=matches.length?'block':'none';box.classList.toggle('show',!!matches.length);
+}
 function marketProgramSave(e){e.preventDefault();const g=id=>document.getElementById(id).value.trim(),truckId=g('mpTruck'),t=truckLoad().find(x=>x.id===truckId);if(!t)return alert('Select an EMPTY Market Truck from the suggestions.');if(g('mpParty')&&!marketPartyChoice)return alert('Select the Party / Branch from suggestions, or leave Party blank to complete later.');const arr=marketTripLoad();if(arr.some(x=>x.truckId===truckId&&!['COMPLETED','CANCELLED'].includes(x.status)))return alert('This truck already has an active trip.');
  arr.push({id:'MKT-'+Date.now(),truckId,number:t.number,driver:t.driver,mobile:t.mobile,party:g('mpPartySelected'),partyId:marketPartyChoice?.id||null,code:g('mpParty'),from:g('mpFrom'),to:g('mpTo'),date:g('mpDate'),expected:g('mpExpected'),lr:g('mpLR'),category:g('mpCategory'),weight:g('mpWeight'),haier:g('mpHaier'),hire:g('mpHire'),freight:g('mpFreight'),notes:g('mpNotes'),status:'PROGRAM',createdAt:new Date().toISOString()});try{marketTripSaveAll(arr)}catch(err){return alert('Browser storage error: '+err.message)}marketProgramClose();marketRender('PROGRAM')}
 function marketSetStatus(id,next){
@@ -638,4 +648,16 @@ marketRender('EMPTY');
  });
 })();
 </script>
-</body></html>
+<script>
+function marketSyncForm(){const $=id=>document.getElementById(id);for(const id of ['mpParty','mpPartyType','mpFrom','mpTo','mpCategory','mpHaier','mpWeight']){const el=$(id);$('mirror_'+id).value=el.tagName==='SELECT'?(el.value?el.selectedOptions[0]?.textContent||el.value:''):el.value}const truck=truckLoad().find(t=>String(t.id)===$('mpTruck').value);$('mpOwnerHeading').textContent=ownerLoad().find(o=>o.id===truck?.ownerId)?.transport||'MARKET TRANSPORTER';const f=$('mpFreight').value,h=$('mpHire').value;$('mpMargin').textContent=f!==''&&h!==''?'₹'+(Number(f)-Number(h)).toLocaleString('en-IN',{maximumFractionDigits:2}):'—';}
+const EKTA_OFFLINE_PLACES = [
+"Meerut","Mehsana","Medinipur","Merta City","Meeranpur","Delhi","New Delhi","Noida","Greater Noida","Ghaziabad","Dadri","Hapur","Modinagar","Muzaffarnagar","Saharanpur","Bulandshahr","Aligarh","Agra","Mathura","Faridabad","Gurugram","Manesar","Bhiwadi","Dharuhera","Rewari","Sonipat","Panipat","Karnal","Ambala","Chandigarh","Ludhiana","Jalandhar","Amritsar","Patiala","Bathinda","Jaipur","Ajmer","Alwar","Neemrana","Bharatpur","Kota","Udaipur","Jodhpur","Bikaner","Sikar","Pilani","Ahmedabad","Gandhinagar","Surat","Vadodara","Bharuch","Ankleshwar","Rajkot","Jamnagar","Vapi","Valsad","Mehsana","Palanpur","Mumbai","Navi Mumbai","Thane","Bhiwandi","Pune","Chakan","Talegaon","Nashik","Nagpur","Aurangabad","Kolhapur","Satara","Solapur","Indore","Bhopal","Gwalior","Ujjain","Jabalpur","Raipur","Bilaspur","Lucknow","Kanpur","Varanasi","Prayagraj","Gorakhpur","Bareilly","Moradabad","Rudrapur","Haridwar","Dehradun","Roorkee","Patna","Gaya","Muzaffarpur","Ranchi","Jamshedpur","Dhanbad","Bokaro","Kolkata","Howrah","Durgapur","Siliguri","Asansol","Bhubaneswar","Cuttack","Rourkela","Hyderabad","Secunderabad","Warangal","Vijayawada","Guntur","Visakhapatnam","Tirupati","Bengaluru","Mysuru","Hubballi","Belagavi","Mangaluru","Chennai","Coimbatore","Salem","Madurai","Hosur","Tiruppur","Kochi","Thrissur","Kozhikode","Thiruvananthapuram","Goa","Panaji","Guwahati","Shillong","Imphal","Agartala","Jammu","Srinagar","Shimla"
+];
+const INDIA_LOCATION_SUGGESTIONS=[
+ "Agra","Ahmedabad","Ahmednagar","Ajmer","Akola","Aligarh","Alwar","Ambala","Amravati","Amritsar","Anand","Anantapur","Asansol","Aurangabad","Ayodhya","Bareilly","Bathinda","Belgaum","Bengaluru","Bangalore","Bharatpur","Bharuch","Bhilai","Bhiwadi","Bhiwani","Bhopal","Bhubaneswar","Bikaner","Bilaspur","Bokaro","Bulandshahr","Chandigarh","Chennai","Coimbatore","Cuttack","Dadri","Daman","Darbhanga","Dehradun","Delhi","Dhanbad","Dharuhera","Durgapur","Erode","Faridabad","Firozabad","Gandhinagar","Ghaziabad","Goa","Gorakhpur","Greater Noida","Guntur","Gurgaon","Gurugram","Guwahati","Gwalior","Haridwar","Hisar","Hosur","Hubballi","Hubli","Hyderabad","Indore","Jabalpur","Jaipur","Jalandhar","Jalgaon","Jammu","Jamnagar","Jamshedpur","Jhansi","Jodhpur","Kanpur","Karnal","Kolhapur","Kochi","Kolkata","Kota","Kurukshetra","Lucknow","Ludhiana","Madurai","Manesar","Mangalore","Mathura","Meerut","Mohali","Moradabad","Mumbai","Muzaffarnagar","Mysuru","Mysore","Nagpur","Nashik","Navi Mumbai","Neemrana","New Delhi","Noida","Panipat","Patiala","Patna","Pimpri Chinchwad","Pondicherry","Puducherry","Pune","Puri","Raipur","Rajkot","Ranchi","Rewari","Rohtak","Roorkee","Rudrapur","Saharanpur","Salem","Satara","Shimla","Siliguri","Sonipat","Surat","Thane","Tiruchirappalli","Trichy","Udaipur","Ujjain","Vadodara","Varanasi","Vapi","Vijayawada","Visakhapatnam","Yamunanagar"
+];
+(function(){const form=document.getElementById('marketProgramForm');form.addEventListener('input',marketSyncForm);form.addEventListener('change',marketSyncForm);
+for(const id of ['mpFrom','mpTo']){const el=document.getElementById(id),menu=document.createElement('div');menu.className='suggestions';el.after(menu);let seq=0,idx=0,timer;const close=()=>{++seq;clearTimeout(timer);menu.classList.remove('show');menu.replaceChildren()};const render=rows=>{menu.replaceChildren();idx=0;const seen=new Set();for(const r of rows){const name=String(r.location_name||'').trim(),key=name.toLowerCase();if(!name||seen.has(key)||seen.size>=25)continue;seen.add(key);const b=document.createElement('button');b.type='button';b.textContent=[name,r.district,r.state].filter(Boolean).join(' • ');b.onpointerdown=e=>e.preventDefault();b.onclick=()=>{el.value=name.toUpperCase();close();marketSyncForm();window.marketRateSuggest?.()};menu.append(b)}menu.classList.toggle('show',!!menu.children.length);if(menu.firstChild)menu.firstChild.style.background='#e7f1ff'};
+const search=()=>{const q=el.value.trim(),ticket=++seq;clearTimeout(timer);if(!q){close();return}const local=[...(window.marketProgramRatePlaces?.()||[]),...marketTripLoad().flatMap(t=>[t.from,t.to,t.currentLocation]),...EKTA_OFFLINE_PLACES,...INDIA_LOCATION_SUGGESTIONS].filter(v=>String(v||'').toLowerCase().startsWith(q.toLowerCase())).sort((a,b)=>a.length-b.length||a.localeCompare(b)).map(location_name=>({location_name}));render(local);timer=setTimeout(async()=>{try{const rows=await window.marketProgramLocationSearch(q);if(ticket===seq&&document.activeElement===el)render([...rows,...local])}catch(e){console.warn('Market location master:',e)}},140)};
+el.addEventListener('input',search);el.addEventListener('focus',search);el.addEventListener('blur',()=>setTimeout(close,150));el.addEventListener('keydown',e=>{const items=[...menu.children];if(!items.length||!menu.classList.contains('show'))return;if(['ArrowDown','ArrowUp','Enter','Escape','Tab'].includes(e.key)){if(e.key!=='Tab')e.preventDefault();e.stopPropagation();if(e.key==='Escape'){close();return}if(e.key==='Enter'||e.key==='Tab'){items[idx].click();return}idx=(idx+(e.key==='ArrowDown'?1:-1)+items.length)%items.length;items.forEach((b,i)=>b.style.background=i===idx?'#e7f1ff':'');items[idx].scrollIntoView({block:'nearest'})}},true);}
+})();</script></body></html>

@@ -364,6 +364,7 @@ if ($("partyType")) $("partyType").value = activePartySection || "Billing Client
             $("partyPaymentTerms").value = party.payment_terms || "";
             $("partyStatus").value = party.status || "Active";
             $("partyLRRequired").value = String(party.lr_required === true);
+            $("partyIssuingFirm").value = party.issuing_firm === "RUDRA" ? "RUDRA" : "EKTA";
             $("partyAddress").value = party.address || "";
             $("partyNotes").value = party.notes || "";
 
@@ -574,6 +575,7 @@ if ($("partyType")) $("partyType").value = activePartySection || "Billing Client
             credit_limit: Number($("partyCreditLimit")?.value || 0),
             status: $("partyStatus")?.value || "Active",
             lr_required: $("partyLRRequired")?.value === "true",
+            issuing_firm: $("partyIssuingFirm").value === "RUDRA" ? "RUDRA" : "EKTA",
             contact_person: $("partyContactPerson")?.value.trim() || null,
             email: $("partyEmail")?.value.trim() || null,
             pan_number: $("partyPan")?.value.trim().toUpperCase() || null,
