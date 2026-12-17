@@ -363,6 +363,7 @@ if ($("partyType")) $("partyType").value = activePartySection || "Billing Client
             $("partyOpeningDate").value = party.opening_balance_date || "";
             $("partyPaymentTerms").value = party.payment_terms || "";
             $("partyStatus").value = party.status || "Active";
+            $("partyLRRequired").value = String(party.lr_required === true);
             $("partyAddress").value = party.address || "";
             $("partyNotes").value = party.notes || "";
 
@@ -572,6 +573,7 @@ if ($("partyType")) $("partyType").value = activePartySection || "Billing Client
             credit_days: Number($("partyCreditDays")?.value || 0),
             credit_limit: Number($("partyCreditLimit")?.value || 0),
             status: $("partyStatus")?.value || "Active",
+            lr_required: $("partyLRRequired")?.value === "true",
             contact_person: $("partyContactPerson")?.value.trim() || null,
             email: $("partyEmail")?.value.trim() || null,
             pan_number: $("partyPan")?.value.trim().toUpperCase() || null,
