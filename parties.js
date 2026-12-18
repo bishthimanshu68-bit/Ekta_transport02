@@ -306,6 +306,8 @@
 
     async function resetForm() {
         $("partyForm")?.reset();
+        $("partyBillingMode").value = "AUTO";
+        $("partyManualNext").value = "1";
         addingUnitFor = null;
 
        if ($("partyId")) $("partyId").value = "";
@@ -365,6 +367,8 @@ if ($("partyType")) $("partyType").value = activePartySection || "Billing Client
             $("partyStatus").value = party.status || "Active";
             $("partyLRRequired").value = String(party.lr_required === true);
             $("partyIssuingFirm").value = party.issuing_firm === "RUDRA" ? "RUDRA" : "EKTA";
+            $("partyBillingMode").value = party.billing_mode === "MANUAL" ? "MANUAL" : "AUTO";
+            $("partyManualNext").value = party.manual_invoice_next_number ?? 1;
             $("partyAddress").value = party.address || "";
             $("partyNotes").value = party.notes || "";
 
@@ -559,6 +563,10 @@ if ($("partyType")) $("partyType").value = activePartySection || "Billing Client
             alert("Enter a valid opening balance on either Debit or Credit, not both."); return false;
         }
         if ((openingDebit || openingCredit) && !openingDate) { alert("Opening Balance Date is required."); return false; }
+        const manualMode = $("partyBillingMode").value === "MANUAL";
+        const manualNext = Number($("partyManualNext").value);
+        if (manualMode && (partyType !== "Billing Client" || $("partyIssuingFirm").value !== "EKTA")) { alert("Manual billing is available only for EKTA Billing Clients."); return false; }
+        if (!Number.isInteger(manualNext) || manualNext < 1 || manualNext >= 2147483647) { alert("Enter a valid next manual invoice number."); return false; }
         const payload = {
             opening_debit: openingDebit,
             opening_credit: openingCredit,
@@ -575,6 +583,8 @@ if ($("partyType")) $("partyType").value = activePartySection || "Billing Client
             credit_limit: Number($("partyCreditLimit")?.value || 0),
             status: $("partyStatus")?.value || "Active",
             lr_required: $("partyLRRequired")?.value === "true",
+            billing_mode: manualMode ? "MANUAL" : "AUTO",
+            manual_invoice_next_number: manualNext,
             issuing_firm: $("partyIssuingFirm").value === "RUDRA" ? "RUDRA" : "EKTA",
             contact_person: $("partyContactPerson")?.value.trim() || null,
             email: $("partyEmail")?.value.trim() || null,

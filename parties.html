@@ -345,6 +345,8 @@
 
                     <div><label class="party-label" for="partyLRRequired">LR Required</label><select id="partyLRRequired" class="party-field bg-white"><option value="false">NO</option><option value="true">YES</option></select></div>
                     <div><label class="party-label" for="partyIssuingFirm">Issuing Firm</label><select id="partyIssuingFirm" class="party-field bg-white"><option value="EKTA">EKTA TRANSPORT COMPANY</option><option value="RUDRA">EXPRESS RUDRA LOGISTICS</option></select></div>
+                    <div><label class="party-label" for="partyBillingMode">Billing Mode (Manual setup)</label><select id="partyBillingMode" class="party-field bg-white"><option value="AUTO">Automatic</option><option value="MANUAL">Manual (numeric series)</option></select></div>
+                    <div><label class="party-label" for="partyManualNext">Next Manual Invoice Number</label><input id="partyManualNext" class="party-field" type="number" min="1" max="2147483646" step="1" value="1" required></div>
 <div class="md:col-span-2 rounded-xl border border-blue-200 bg-blue-50 p-3">
                         <h3 class="text-sm font-bold text-slate-800 mb-3">Billing &amp; Payment Settings</h3><label class="party-label" for="partyPaymentProcess">Billing / Payment Process</label><select id="partyPaymentProcess" class="party-field bg-white"><option value="INVOICE">Invoice Billing — Bill required</option><option value="DIRECT">Direct Payment — Advance &amp; Balance</option></select><p class="text-xs text-slate-500 mt-2 mb-4">Transporters always use Direct Payment. Billing Client type remains unchanged.</p><h3 class="text-sm font-bold text-slate-800 mb-3">Opening Balance</h3>
                         <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
