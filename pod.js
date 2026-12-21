@@ -14,8 +14,13 @@ let marketVehicleIndex=new Map();
 // Market trips remain in their own table; never create a duplicate fleet trip.
 function tableFor(t){return t?._market?"market_trips":T.trips}
 function tripTruck(t){return t?._market?{truck_number:t._marketTruck}:truck(t.truck_id)}
-function tripParty(t){if(!t._market)return party(t.party_id);const name=clean(t.party_name),norm=v=>clean(v).toUpperCase().replace(/\s+/g,' ');const matches=parties.filter(p=>norm(p.name)===norm(name)||norm(`${p.party_code} ${p.name}`)===norm(name));const types=new Set(matches.map(p=>norm(p.party_type)));return party(t.party_id)||(matches.length&&types.size===1?{...matches[0],name}: {name:name||"—",party_type:"",zone:"—"});}
-function transporterParty(t){return clean(tripParty(t)?.party_type).toLowerCase()==='transporter';}
+// Market customer type comes from the customer master, never the vehicle owner.
+function partyNorm(v){return clean(v).normalize('NFKC').toUpperCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()}
+function partyMode(v){const n=partyNorm(v);return /BILLING/.test(n)?'BILLING':/TRANSPORTER/.test(n)?'TRANSPORTER':''}
+function tripParty(t){if(!t._market)return party(t.party_id);const name=clean(t.party_name),key=partyNorm(name),direct=party(t.party_id);if(direct)return direct;const matches=parties.filter(p=>key&&(partyNorm(p.name)===key||partyNorm(`${p.party_code} ${p.name}`)===key||partyNorm(`${p.party_code} ${p.name} ${p.city||''}`)===key));const modes=new Set(matches.map(p=>partyMode(p.party_type)));return matches.length&&modes.size===1&&!modes.has('')?{...matches[0],name}:{name:name||'—',party_type:'',zone:'—'};}
+const marketUploadModes=new Map();
+function marketMode(t){return partyMode(tripParty(t)?.party_type)||marketUploadModes.get(String(t.id))||partyMode(getNote(t.notes,'POD_UPLOAD_PARTY_MODE'))||''}
+function transporterParty(t){return t._market?marketMode(t)==='TRANSPORTER':clean(tripParty(t)?.party_type).toLowerCase()==='transporter';}
 function marketTruckCell(t){return `<div class="pod-market-box"><span class="truck" onclick="window.EktaPOD.openTrip('${esc(t.id)}')">${esc(t._marketTruck||"—")}</span><span class="pod-market-tag">MARKET</span><span class="pod-market-owner" title="${esc(t._marketOwner||"")}">${esc(t._marketOwner||"Owner not recorded")}</span></div>`}
 
 
@@ -57,7 +62,7 @@ function worksheetLRNumbers(t){
 }
 function attachVehicleLookup(input,t){
  if(!input)return;const norm=v=>clean(v).toUpperCase().replace(/[^A-Z0-9]/g,'');
- const selected=clean(tripTruck(t)?.truck_number).toUpperCase();const numbers=[...new Set([selected,...trucks.map(x=>clean(x.truck_number).toUpperCase())].filter(Boolean))];
+ const selected=clean(tripTruck(t)?.truck_number).toUpperCase();const numbers=[...new Set([selected,...trucks.map(x=>clean(x.truck_number).toUpperCase()),...Array.from(marketVehicleIndex.values(),x=>clean(x.truck_number).toUpperCase())].filter(Boolean))];
  const list=document.createElement('div');list.style.cssText='display:none;position:absolute;top:100%;left:0;right:0;z-index:20;background:white;border:1px solid #b9c9d9;border-radius:6px;max-height:150px;overflow:auto;box-shadow:0 4px 12px #0002';input.parentElement.style.position='relative';input.parentElement.append(list);input.autocomplete='off';
  const show=()=>{const q=norm(input.value);const matches=q.length>=4?numbers.filter(n=>norm(n).includes(q)&&norm(n)!==q):[];list.replaceChildren();for(const n of matches.slice(0,30)){const b=document.createElement('button');b.type='button';b.textContent=n+(n===selected?' — SELECTED TRIP':'');b.style.cssText='display:block;width:100%;text-align:left;padding:7px;border:0;background:white;cursor:pointer';b.onmousedown=e=>e.preventDefault();b.onclick=()=>{input.value=n;input.dispatchEvent(new Event('input',{bubbles:true}));list.style.display='none';input.focus();};list.append(b);}list.style.display=matches.length?'block':'none';};
  input.addEventListener('input',show);input.addEventListener('focus',show);input.addEventListener('blur',()=>{list.style.display='none'});input.addEventListener('keydown',e=>{if(e.key==='Escape')list.style.display='none';if(e.key==='Enter'&&list.style.display!=='none'&&list.children.length===1){e.preventDefault();list.firstElementChild.click();}});
@@ -619,13 +624,22 @@ async function showPODList(t){
 function openPODUpload(id){
  if(ocrBusy||podSaving)return;
  const t=trips.find(x=>String(x.id)===String(id));if(!t)return;
+ if(t._market){
+  marketUploadModes.delete(String(t.id));
+  if(!marketMode(t)){
+   const answer=prompt('Market customer: '+clean(t.party_name)+'\nParty type could not be verified. Enter 1 for Billing Party (OCR), or 2 for Transporter (normal upload). Cancel to stop.','');
+   if(answer===null)return;
+   if(!['1','2'].includes(answer.trim())){alert('Select 1 or 2 before uploading.');return;}
+   marketUploadModes.set(String(t.id),answer.trim()==='1'?'BILLING':'TRANSPORTER');
+  }
+ }
  const tr=tripTruck(t);
  $("podUploadTripId").value=t.id;
  $("podUploadTripNo").value=t.trip_number||"";
  $("podUploadTruckNo").value=tr?.truck_number||"";
  $("podUploadFile").value="";
  podQueue=[];podSelected=0;
- $("podUploadNote").textContent="New PODs are added without replacing existing PODs.";
+ $("podUploadNote").textContent=(billingOCR(t)?"Billing Party · OCR review":transporterParty(t)?"Transporter · Normal upload":"Normal upload")+" — New PODs are added without replacing existing PODs.";
  $("podUploadTitle").textContent=`UPLOAD POD — ${t.trip_number||""}`;
   showPODList(t);renderPODQueue();
  $("podUploadModal").classList.add("show");
@@ -652,7 +666,7 @@ function renderPODQueue(){
  }else $('podSaveAll').disabled=true;
 }
 let ocrBusy=false, podSaving=false;
-function billingOCR(t){return /billing/i.test(tripParty(t)?.party_type||"")}
+function billingOCR(t){return t._market?marketMode(t)==='BILLING':/billing/i.test(tripParty(t)?.party_type||"")}
 // Browser-only POD reader. Documents stay in browser memory until existing Save.
 let podPdfPromise,podWorkerPromise;
 function podScript(url,ready){return new Promise((resolve,reject)=>{if(ready())return resolve();const s=document.createElement('script');s.src=url;s.onload=()=>ready()?resolve():reject(Error('OCR library unavailable'));s.onerror=()=>{s.remove();reject(Error('Cannot download OCR library; check internet connection.'))};document.head.append(s);});}
@@ -663,7 +677,7 @@ function podMain(s){const c=podCompact(s);return c.includes('EKTATRANSPORT')&&c.
 function podInvoice(s){const c=podCompact(s);return c.includes('TAXINVOICE')&&!c.includes('EKTATRANSPORT')}
 function podSpace(s){return s.replace(/([a-z])([A-Z])/g,'$1 $2').replace(/\b[A-Za-z0-9]{5,}\b/g,t=>{let r=t,a=[];const re=/(REFRIGERATOR|APPLIANCES|INDUSTRIES|ELECTRONICS|TRANSPORT|LOGISTICS|PRIVATE|LIMITED|FACTORY|TRADERS|ENTERPRISES|HAIER|INDIA|JAIPUR|KHASRA|NOIDA|GREATER|PUNE|PVT|LTD|HIL|SHOP|AKASH|GANGA|ROAD|SECTOR|NAGAR|MARKET|WAREHOUSE|\d+)$/i;while(r){const m=r.match(re);if(!m)break;a.unshift(m[0]);r=r.slice(0,-m[0].length)}return r&&r.length<3?t:[r,...a].filter(Boolean).join(' ')}).replace(/SHOP\s*NO\s*\.\s*/gi,'SHOP NO. ').trim()}
 function podExtract(text){const f={LR_NUMBER:'',LR_DATE:'',CONSIGNOR:'',CONSIGNEE:'',VEHICLE_TYPE:'',QTY:'',INVOICE_NO:'',VEHICLE:'',FROM:'',TO:'',WEIGHT:''};const lines=text.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);const set=(k,v)=>{if(v&&!f[k])f[k]=v.trim()};for(let i=0;i<lines.length;i++){const l=lines[i],n=lines[i+1]||'',s=l+' '+n;let m;
-if((m=s.match(/\bLR\s*NO\.?\s*[:.]?\s*(\d{4}[/-]\d{1,2}[/-]\d{4,10})/i)))set('LR_NUMBER',m[1]);
+if((m=s.match(/\bLR\s*NO\.?\s*[:.]?\s*(\d{4}[/-]\d{1,2}[/-]\d{4,10}|ET\s*-\s*\d{4,12})/i)))set('LR_NUMBER',m[1].replace(/\s+/g,''));
 if((m=s.match(/\bLR\s*DATE\s*[:.]?\s*(\d{1,4}[./-]\d{1,2}[./-]\d{2,4})/i))){let a=m[1].split(/[./-]/);if(a[0].length!==4)a.reverse();if(a[0].length===2)a[0]='20'+a[0];const d=a.map((x,j)=>j?x.padStart(2,'0'):x).join('-');if(/^\d{4}-\d{2}-\d{2}$/.test(d)&&!isNaN(Date.parse(d)))set('LR_DATE',d)}
 if((m=s.match(/(?:VEHICLE|TRUCK|LORRY)\s*(?:NO\.?|NUMBER)\s*:?\s*([A-Z]{2}\s*\d{1,2}\s*[A-Z]{1,3}\s*\d{4})/i)))set('VEHICLE',m[1].replace(/\s/g,'').toUpperCase());
 if((m=s.match(/VEHICLE\s*(?:TYPE|SIZE)\s*:?\s*(\d{2}\s*FT[A-Z0-9-]*)/i)))set('VEHICLE_TYPE',m[1].replace(/\s/g,''));
@@ -724,6 +738,7 @@ async function savePODDocument(e){
   const latest=await S.from(tableFor(t)).select("notes").eq("id",tripId).single();
   if(latest.error)throw latest.error;
   let notes=latest.data.notes||"";
+  if(t._market&&marketUploadModes.has(String(t.id)))notes=putNote(notes,"POD_UPLOAD_PARTY_MODE",marketMode(t));
   const keys=Array.from({length:100},(_,i)=>i?`POD_DOC_PATH_${i+1}`:"POD_DOC_PATH");
   const slots=keys.filter(k=>!getNote(notes,k));
   if(slots.length<podQueue.length)throw new Error("POD slots changed. Refresh and try again.");
