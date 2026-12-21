@@ -17,7 +17,19 @@ function tripTruck(t){return t?._market?{truck_number:t._marketTruck}:truck(t.tr
 // Market customer type comes from the customer master, never the vehicle owner.
 function partyNorm(v){return clean(v).normalize('NFKC').toUpperCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()}
 function partyMode(v){const n=partyNorm(v);return /BILLING/.test(n)?'BILLING':/TRANSPORTER/.test(n)?'TRANSPORTER':''}
-function tripParty(t){if(!t._market)return party(t.party_id);const name=clean(t.party_name),key=partyNorm(name),direct=party(t.party_id);if(direct)return direct;const matches=parties.filter(p=>key&&(partyNorm(p.name)===key||partyNorm(`${p.party_code} ${p.name}`)===key||partyNorm(`${p.party_code} ${p.name} ${p.city||''}`)===key));const modes=new Set(matches.map(p=>partyMode(p.party_type)));return matches.length&&modes.size===1&&!modes.has('')?{...matches[0],name}:{name:name||'—',party_type:'',zone:'—'};}
+function tripParty(t){
+ if(!t._market)return party(t.party_id);
+ const name=clean(t.party_name),key=partyNorm(name),direct=party(t.party_id);
+ if(direct)return direct;
+ // Match the complete master code at a token boundary; longest code wins for UNIT branches.
+ const coded=parties.map(p=>({p,code:partyNorm(p.party_code)})).filter(x=>x.code&&(key===x.code||key.startsWith(x.code+' ')));
+ const longest=Math.max(0,...coded.map(x=>x.code.length));
+ const exact=parties.filter(p=>key&&(partyNorm(p.name)===key||partyNorm(`${p.party_code} ${p.name}`)===key||partyNorm(`${p.party_code} ${p.name} ${p.city||''}`)===key));
+ const matches=longest?coded.filter(x=>x.code.length===longest).map(x=>x.p):exact;
+ // Do not silently choose another branch when an explicit UNIT code is unmatched.
+ const unknownUnit=/^\d+ UNIT(?: |$)/.test(key)&&!coded.some(x=>x.code.includes(' UNIT '));
+ return !unknownUnit&&matches.length===1?{...matches[0],name}:{name:name||'—',party_type:'',zone:'—'};
+}
 const marketUploadModes=new Map();
 function marketMode(t){return partyMode(tripParty(t)?.party_type)||marketUploadModes.get(String(t.id))||partyMode(getNote(t.notes,'POD_UPLOAD_PARTY_MODE'))||''}
 function transporterParty(t){return t._market?marketMode(t)==='TRANSPORTER':clean(tripParty(t)?.party_type).toLowerCase()==='transporter';}
