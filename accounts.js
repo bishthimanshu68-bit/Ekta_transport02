@@ -3,7 +3,7 @@
 const $=id=>document.getElementById(id);
 let S=window.supabaseClient;
 let ledgerEditId=null;
-const state={reviewSelections:{},file:null,rows:[],trucks:[],drivers:[],assignments:[],parties:[],vendors:[],trips:[],accountTransactions:[],accountLoadError:null,busy:false,tab:"dashboard"};
+const state={reviewSelections:{},file:null,rows:[],trucks:[],marketVehicles:[],drivers:[],assignments:[],parties:[],vendors:[],trips:[],accountTransactions:[],accountLoadError:null,busy:false,tab:"dashboard"};
 const clean=v=>String(v??"").trim();
 const esc=v=>String(v??"").replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#039;"}[m]));
 const num=v=>{const n=Number(String(v??"").replace(/[₹,\s]/g,""));return Number.isFinite(n)?n:0};
@@ -25,11 +25,15 @@ function statementDateISO(value){
 async function loadAccountHistory(){
  const rows=[]; const size=500;
  for(let offset=0;;offset+=size){
-  const {data,error}=await S.from("account_transactions").select("id,transaction_date,bank_narration,reference_number,debit,credit,closing_balance,user_remark,category,posting_status,party_id,party_group_code,truck_id,driver_id,trip_id,quantity_litres,vendor_id,bank_name,bank_account_name,confirmed_at,transfer_to_bank").order("transaction_date",{ascending:false}).order("id",{ascending:true}).range(offset,offset+size-1);
+  const {data,error}=await S.from("account_transactions").select("id,transaction_date,bank_narration,reference_number,debit,credit,closing_balance,user_remark,category,posting_status,party_id,party_group_code,truck_id,driver_id,trip_id,market_vehicle_id,market_trip_id,quantity_litres,vendor_id,bank_name,bank_account_name,confirmed_at,transfer_to_bank").order("transaction_date",{ascending:false}).order("id",{ascending:true}).range(offset,offset+size-1);
   if(error)return {error}; rows.push(...(data||[])); if((data||[]).length<size)break;
  } return {data:rows};
 }
 async function loadParties(){const rows=[];for(let i=0;;i+=500){const {data,error}=await S.from("parties").select("*").order("id").range(i,i+499);if(error)return {error};rows.push(...data);if(data.length<500)return {data:rows};}}
+async function loadMarketVehicles(){const rows=[];for(let i=0;;i+=500){const {data,error}=await S.from('market_vehicles').select('id,truck_number').order('id').range(i,i+499);if(error)throw error;rows.push(...data);if(data.length<500)return rows;}}
+const marketLabel=t=>t?clean(t.truck_number)+' (MKT)':'';
+const marketById=id=>state.marketVehicles.find(t=>String(t.id)===String(id));
+function vehicleChoices(c){return c==='UNLOADING'?[...state.trucks,...state.marketVehicles.map(t=>({...t,market:true,truck_number:marketLabel(t)}))]:state.trucks;}
 async function loadMasters(){
  if(!S?.from){state.accountLoadError="Supabase client not available";renderDashboard();return;}
  const qs=await Promise.allSettled([
@@ -39,8 +43,11 @@ async function loadMasters(){
   loadParties(),
   S.from("maintenance_vendors").select("id,name,vendor_code"),
   S.from("trips").select("*").order("created_at",{ascending:false}),
-  loadAccountHistory()
+  loadAccountHistory(),
+  loadMarketVehicles()
  ]);
+ state.marketVehicles=qs[7].status==="fulfilled"?qs[7].value:[];
+ if(qs[7].status==="rejected")alert("Market vehicle load failed: "+qs[7].reason.message);
  state.trucks=qs[0].status==="fulfilled"?(qs[0].value.data||[]):[];
  state.drivers=qs[1].status==="fulfilled"?(qs[1].value.data||[]):[];
  state.assignments=qs[2].status==="fulfilled"?(qs[2].value.data||[]):[];
@@ -439,6 +446,7 @@ function getSuggestion(i){
  const selectedParty=selection.party_id?state.parties.find(p=>String(p.id)===String(selection.party_id)):instruction?.matches.length===1?instruction.matches[0]:null;
  if(selectedParty&&partyKind(selectedParty)==='BILLING'&&['PARTY_ADVANCE','PARTY_BALANCE'].includes(category))category='PARTY_BALANCE';
  const party=selection.party_id?state.parties.find(p=>String(p.id)===String(selection.party_id)):instruction?.matches.length===1?instruction.matches[0]:null;
+ if(category==='UNLOADING'&&Object.prototype.hasOwnProperty.call(selection,'truck_id'))truck=vehicleChoices(category).find(t=>String(t.id)===String(selection.truck_id))||null;
  if(customLedgers.some(x=>x.code===category&&x.vehicle_required))truck=state.trucks.find(t=>String(t.id)===String(selection.truck_id||""))||null;
  if(["FASTAG_TOLL","BANK_TRANSFER","HPCL_WALLET_RECHARGE"].includes(category))truck=null;return {r,d,truck,driver,assignment,category,party,instruction};
 }
@@ -509,7 +517,8 @@ function suggestionValues(input){
  if(kind==='editParty')return editPartyList(editCategoryCode()).map(editPartyLabel);
  if(kind==='editPerson')return [...new Set(ledgerRows(editCategoryCode()==='EXTRA_FREIGHT_RETURN'?'extraFreight':'dasti').map(personName).filter(Boolean))];
  if(kind==='person')return [...new Set(ledgerRows(getSuggestion(row).category==='EXTRA_FREIGHT_RETURN'?'extraFreight':'dasti').map(personName).filter(Boolean))];
- if(kind==='truck')return [...new Set(state.trucks.map(t=>clean(t.truck_number)).filter(Boolean))];
+ if(kind==='editUnloadingTruck')return [...new Set(vehicleChoices('UNLOADING').map(t=>clean(t.truck_number)).filter(Boolean))];
+ if(kind==='truck')return [...new Set(vehicleChoices(input.id==='ledgerEdittruck_id'?editCategoryCode():getSuggestion(row).category).map(t=>clean(t.truck_number)).filter(Boolean))];
  if(kind==='driver')return [...new Set(state.drivers.map(d=>clean(d.driver_name||d.name||d.full_name)).filter(Boolean))];
  if(kind==='vendor')return [...new Set(state.vendors.map(v=>clean(v.vendor_code)).filter(Boolean))];
  if(kind==='category')return categories.filter(([v])=>allowedCustom(v,r)&&!(r?.credit&&['DRIVER_ADVANCE','DRIVER_SETTLEMENT','DIESEL','UREA_DEF','REPAIR_MAINTENANCE','UNLOADING','VEHICLE_LOAN_EMI','CHASSIS_LOAN_EMI','BODY_LOAN_EMI','EMI_BOUNCE_CHARGE','HOME_LOAN_EMI','VENDOR_PAYMENT'].includes(v))).map(([,n])=>n);
@@ -563,7 +572,7 @@ function initSuggestions(){
  window.visualViewport?.addEventListener('scroll',closeSuggest);
 }
 function setPartyCode(i,value){state.reviewSelections[i]??={};state.reviewSelections[i].partyCode=value;delete state.reviewSelections[i].party_id;const r=state.rows[i];if(!r)return;const cat=getSuggestion(i).category;const suffix=cat==='PARTY_ADVANCE'?'ADV':'BAL';r.user_remark=clean(value)?clean(value)+' '+(partyTypeForSelection(i)==='BILLING'?'BILLING PAYMENT':suffix):'';}
-function setTruckText(i,value){const matches=state.trucks.filter(t=>norm(t.truck_number)===norm(value));if(matches.length!==1){alert('Select exact truck number from the list.');return;}state.reviewSelections[i]??={};state.reviewSelections[i].truckText=value;setChoice(i,'truck_id',matches[0].id)}
+function setTruckText(i,value){const matches=vehicleChoices(getSuggestion(i).category).filter(t=>norm(t.truck_number)===norm(value));if(matches.length!==1){state.reviewSelections[i]??={};state.reviewSelections[i].truck_id=null;state.reviewSelections[i].truckText=value;alert('Select exact truck number from the list.');return;}state.reviewSelections[i]??={};state.reviewSelections[i].truckText=value;setChoice(i,'truck_id',matches[0].id)}
 function setLitres(i,v){if(state.rows[i]?.status!=='PENDING')return;state.reviewSelections[i]??={};state.reviewSelections[i].litres=clean(v);}
 function setOriginalRef(i,v){if(state.rows[i]?.status!=='PENDING')return;state.reviewSelections[i]??={};state.reviewSelections[i].originalRef=clean(v).toUpperCase();}
 function setRemark(i,v){if(!state.rows[i]||state.rows[i].status!=='PENDING')return;state.rows[i].user_remark=v;renderRows()}
@@ -582,7 +591,7 @@ function setDriverText(i,text){
  if(matches.length!==1&&value)alert(matches.length?'Multiple drivers have this name. Verify the correct driver before saving.':'Driver not found in Driver Master. Choose a name from suggestions.');
  renderRows();
 }
-function setChoice(i,k,v){if(!state.rows[i]||state.rows[i].status!=='PENDING')return;state.reviewSelections[i]??={};state.reviewSelections[i][k]=v;if(k==='truck_id')delete state.reviewSelections[i].driver_id;if(k==='category'){delete state.reviewSelections[i].party_id;delete state.reviewSelections[i].vendor_id;delete state.reviewSelections[i].transfer_to_bank;}renderRows()}
+function setChoice(i,k,v){if(!state.rows[i]||state.rows[i].status!=='PENDING')return;state.reviewSelections[i]??={};state.reviewSelections[i][k]=v;if(k==='truck_id')delete state.reviewSelections[i].driver_id;if(k==='category'){delete state.reviewSelections[i].truckText;delete state.reviewSelections[i].truck_id;delete state.reviewSelections[i].party_id;delete state.reviewSelections[i].vendor_id;delete state.reviewSelections[i].transfer_to_bank;}renderRows()}
 function renderDashboard(){
  renderLedgerCards();
  renderMonthlyFlow();
@@ -697,7 +706,7 @@ function editFields(c,r){
  if(c==='BANK_TRANSFER')return `<label>${num(r.credit)?'Transfer From Bank':'Transfer To Bank'}<select id="ledgerEditTransferBank" class="border rounded p-2 block">${transferOptions(bankKey(r),r.transfer_to_bank)}</select></label>`;
  if(personCategory(c))return field('Person name','Person',personName(r),'editPerson');
  if(['BILLING_RECEIPT_UI','PARTY_ADVANCE','PARTY_BALANCE'].includes(c))return field(c==='BILLING_RECEIPT_UI'?'Billing party / branch':'Transporter / branch','party_id',editPartyList(c).filter(p=>String(p.id)===String(r.party_id)).map(editPartyLabel)[0],'editParty');
- if(truckCats.has(c))out+=field('Truck','truck_id',state.trucks.find(t=>String(t.id)===String(r.truck_id))?.truck_number,'truck');
+ if(truckCats.has(c))out+=field('Truck','truck_id',(c==='UNLOADING'&&r.market_vehicle_id?marketLabel(marketById(r.market_vehicle_id)):state.trucks.find(t=>String(t.id)===String(r.truck_id))?.truck_number),c==='UNLOADING'?'editUnloadingTruck':'truck');
  if(driverCats.has(c))out+=field('Driver','driver_id',state.drivers.filter(d=>String(d.id)===String(r.driver_id)).map(d=>d.driver_name||d.name||d.full_name)[0],'driver');
  return out;
 }
@@ -715,6 +724,7 @@ async function saveLedgerEdit(id){
  const transferBank=category==='BANK_TRANSFER'?val('TransferBank'):null;
  if(category==='BANK_TRANSFER'&&!transferValid(bankKey(r),transferBank))return alert('Select the other bank account.');
  const resolve=(arr,fn,v)=>{const hits=arr.filter(x=>fn(x)===v);return hits.length===1?String(hits[0].id):null;};
+ const marketId=category==='UNLOADING'?resolve(state.marketVehicles,marketLabel,val('truck_id')):null;
  const truck_id=resolve(state.trucks,t=>clean(t.truck_number),val('truck_id')),driver_id=resolve(state.drivers,d=>clean(d.driver_name||d.name||d.full_name),val('driver_id')),party_id=resolve(editPartyList(chosenCategory),editPartyLabel,val('party_id'));
  if(personCategory(category)){const n=val('Person');if(!validPerson(n))return alert('Enter person name.');if(category==='EXTRA_FREIGHT_RETURN'&&!remark)return alert('Enter actual payment details for accounting.');remark=personRemark(n,remark);}
  if(!allowedCustom(category,r))return alert('Ledger transaction type mismatch.');
@@ -729,7 +739,8 @@ async function saveLedgerEdit(id){
  if(category==='EXTRA_FREIGHT_RETURN'&&(!r.debit||r.credit))return alert('Extra Freight Return requires debit.');
  if(category==='EMI_LOAN')return alert('Choose a specific loan category, not unclassified EMI.');
  if(driverCats.has(category)&&(!truck_id||!driver_id))return alert('Select both truck and driver.');
- if(truckCats.has(category)&&category!=="VEHICLE_LOAN_EMI"&&!truck_id)return alert('Select truck for this category.');
+ if(category==='UNLOADING'&&(!num(r.debit)||num(r.credit)))return alert('Unloading requires a bank debit.');
+ if(truckCats.has(category)&&category!=="VEHICLE_LOAN_EMI"&&!truck_id&&!marketId)return alert('Select truck for this category.');
  if(['PARTY_BALANCE','PARTY_ADVANCE'].includes(category)){
   if(!party_id||!num(r.credit)||num(r.debit))return alert('Party receipts require a selected Party and a bank credit.');
   const party=state.parties.find(x=>String(x.id)===party_id);if(!partyKind(party))return alert('Party Master type missing.');if(chosenCategory==='BILLING_RECEIPT_UI'&&partyKind(party)!=='BILLING')return alert('Select a Billing Party.');if(['PARTY_ADVANCE','PARTY_BALANCE'].includes(chosenCategory)&&partyKind(party)!=='TRANSPORTER')return alert('Select a Transporter.');
@@ -738,17 +749,19 @@ async function saveLedgerEdit(id){
  if(category==='DIESEL'&&(!truck_id||!num(r.quantity_litres)))return alert('Diesel entry needs a truck and saved litres.');
  if(category==='VENDOR_PAYMENT')return alert('Vendor payment corrections require vendor verification; this edit cannot safely change vendor linkage.');
  if(clean(r.user_remark).startsWith('ADVANCE_REVERSAL_OF:')||category==='DRIVER_ADVANCE'&&num(r.credit))return alert('Advance reversal entries need a separate verified correction; not changed.');
- const changed=transferBank!==(r.transfer_to_bank||null)||category!==r.category||remark!==clean(r.user_remark)||truck_id!== (r.truck_id||null)||driver_id!==(r.driver_id||null)||party_id!==(r.party_id||null);
+ const changed=marketId!==(r.market_vehicle_id||null)||transferBank!==(r.transfer_to_bank||null)||category!==r.category||remark!==clean(r.user_remark)||truck_id!== (r.truck_id||null)||driver_id!==(r.driver_id||null)||party_id!==(r.party_id||null);
  if(!changed&&r.posting_status!=='SUSPENSE')return cancelLedgerEdit();
  if(!confirm('Correct this saved ledger entry? The original bank amount/date/reference will remain unchanged.'))return;
  state.busy=true;
  try{
   const payload={category,transfer_to_bank:transferBank,posting_status:category==='SUSPENSE'?'SUSPENSE':'CONFIRMED',user_remark:remark||null,truck_id:truckCats.has(category)?truck_id:(category===r.category&&customLedgers.some(x=>x.code===category)?r.truck_id:null),driver_id:driverCats.has(category)?driver_id:null,party_id:['PARTY_BALANCE','PARTY_ADVANCE'].includes(category)?party_id:null,trip_id:['PARTY_BALANCE','PARTY_ADVANCE'].includes(category)&&r.party_id===party_id?r.trip_id:null};
   if(['PARTY_BALANCE','PARTY_ADVANCE'].includes(category)){const p=state.parties.find(x=>String(x.id)===party_id);payload.party_group_code=clean(p?.party_code||p?.code).split(/__UNIT__|_UNIT_/)[0]||null;}else if(r.party_group_code)payload.party_group_code=null;
-  if(category==='UNLOADING'){const t=r.category==='UNLOADING'&&r.truck_id===truck_id&&r.trip_id?{id:r.trip_id,party_id:r.party_id}:await unloadingTrip(truck_id,r.transaction_date);payload.trip_id=t?.id||null;payload.party_id=t?.party_id||null;}
-  const {data,error}=await S.from('account_transactions').update(payload).eq('id',r.id).eq('category',r.category).eq('posting_status',r.posting_status).select('id').single();
+  payload.market_vehicle_id=marketId;payload.market_trip_id=marketId&&marketId===r.market_vehicle_id?r.market_trip_id:null;
+  if(category==='UNLOADING'&&!marketId){const t=r.category==='UNLOADING'&&r.truck_id===truck_id&&r.trip_id?{id:r.trip_id,party_id:r.party_id}:await unloadingTrip(truck_id,r.transaction_date);payload.trip_id=t?.id||null;payload.party_id=t?.party_id||null;}
+  const {data,error}=await S.from('account_transactions').update(payload).eq('id',r.id).eq('category',r.category).eq('posting_status',r.posting_status).select('id,category,posting_status,market_vehicle_id,market_trip_id').single();
   if(error)throw error;if(!data)throw Error('Update not verified');
-  ledgerEditId=null;await loadMasters();renderGeneric();alert('Ledger correction saved.');
+  if(marketId&&(String(data.market_vehicle_id)!==marketId||data.category!=='UNLOADING'||data.posting_status!=='CONFIRMED'))throw Error('Market unloading correction not verified; refresh before retrying.');
+  ledgerEditId=null;await loadMasters();renderGeneric();alert(marketId&&!data.market_trip_id?'Market unloading saved. No unique reporting trip linked; verify trip before POD billing.':'Ledger correction saved.');
  }catch(e){alert('Correction not saved: '+(e.message||e))}finally{state.busy=false}
 }
 const bankHistory={bank:"",mode:"transaction",from:"",to:"",group:"",page:0};
@@ -846,7 +859,7 @@ function renderGeneric(){
   const drivers=new Map(state.drivers.map(x=>[String(x.id),x.driver_name||x.name||x.full_name]));
   const parties=new Map(state.parties.map(x=>[String(x.id),x.name||x.party_name]));
   const all=ledgerRows(state.tab);
-  let searched=all.filter(r=>(!personFilter||personName(r)===personFilter)).filter(r=>!q||[r.transaction_date,r.bank_narration,displayRemark(r),r.reference_number,r.party_group_code,emiFinance(r),emiLoanRef(r),bankKey(r),trucks.get(String(r.truck_id)),drivers.get(String(r.driver_id)),parties.get(String(r.party_id)),tripLabel(r.trip_id)].some(v=>clean(v).toLowerCase().includes(q)));
+  let searched=all.filter(r=>(!personFilter||personName(r)===personFilter)).filter(r=>!q||[r.transaction_date,r.bank_narration,displayRemark(r),r.reference_number,r.party_group_code,emiFinance(r),emiLoanRef(r),bankKey(r),(marketLabel(marketById(r.market_vehicle_id))||trucks.get(String(r.truck_id))),drivers.get(String(r.driver_id)),parties.get(String(r.party_id)),tripLabel(r.trip_id)].some(v=>clean(v).toLowerCase().includes(q)));
   const isLoan=loanTabs.has(state.tab);
   if(!isLoan){searched=searched.filter(r=>(state.tab!=='transfer'||!generalFilters.transferBank||transferLabel(r)===generalFilters.transferBank)&&(!generalFilters.from||r.transaction_date>=generalFilters.from)&&(!generalFilters.to||r.transaction_date<=generalFilters.to)&&(!generalFilters.bank||bankKey(r)===generalFilters.bank));generalExportRows=searched;const host=$("bankHistoryControls");host.classList.remove('hidden');const t=loanTotals(searched);host.innerHTML=`<div class="ac-dir-summary">${[['Debit',money(t.debit)],['Credit',money(t.credit)],['Net debit − credit',money(t.net)],['Entries',searched.length]].map(([k,v])=>`<div><span>${k}</span><strong>${state.accountLoadError?'Unavailable':v}</strong></div>`).join('')}</div><div class="ac-dir-filters">${['from','to'].map(k=>`<label>${k==='from'?'From date':'To date'}<input type="date" value="${esc(generalFilters[k])}" onchange="EktaAccounts.generalFilter('${k}',this.value)"></label>`).join('')}<label>Bank<select onchange="EktaAccounts.generalFilter('bank',this.value)"><option value="">All banks</option>${[...new Set(all.map(bankKey))].map(k=>`<option value="${esc(k)}" ${k===generalFilters.bank?'selected':''}>${esc(k)}</option>`).join('')}</select></label>${state.tab==='transfer'?`<label>Other Bank (To / From)<select onchange="EktaAccounts.generalFilter('transferBank',this.value)"><option value="">All banks</option>${[...transferBanks().map(x=>x[0]),'Not mapped'].map(k=>`<option value="${esc(k)}" ${k===generalFilters.transferBank?'selected':''}>${esc(k)}</option>`).join('')}</select></label>`:''}<button class="btn" onclick="EktaAccounts.generalFilter('reset','')">Reset</button><button class="btn primary" onclick="EktaAccounts.exportGeneral()">Excel</button><button class="btn" onclick="EktaAccounts.printGeneral()">Print</button><button class="btn" onclick="EktaAccounts.printGeneral()">PDF (Save as PDF)</button></div>`;}
 
@@ -878,7 +891,7 @@ function renderGeneric(){
   if($("acLedgerSummary"))$("acLedgerSummary").textContent=state.accountLoadError?`Unable to load saved ledger: ${state.accountLoadError}`:`${rows.length} saved entries • Debit ${money(deb)} • Credit ${money(cred)}${loanTabs.has(state.tab)?` • Net paid ${money(net)}`:' • Transaction totals, not ledger closing balance'}`;
   if(isLoan){$("genericBody").innerHTML=rows.length?rows.map(r=>`<tr><td>${esc(r.transaction_date)}</td><td><b>${esc(emiFinance(r))}</b><div class="text-slate-500">${esc(bankKey(r))}</div></td><td>${esc(emiLoanRef(r)||'Loan ref pending')}<div class="text-slate-500">${esc(r.reference_number||'—')}</div></td><td>${esc(emiTruck(r)||(r.truck_id?'Master unavailable':'Pending mapping'))}</td><td style="white-space:normal;max-width:300px;overflow-wrap:anywhere">${esc(r.bank_narration)}<div class="text-slate-500">${esc(r.user_remark)}</div></td><td class="money">${money(r.debit)}</td><td class="money">${money(r.credit)}</td><td class="money">${money(loanTotals([r]).net)}</td><td><button class="btn" onclick="EktaAccounts.editLedgerRow('${esc(r.id)}')">Edit</button></td></tr>${ledgerEditId===String(r.id)?ledgerEditForm(r):''}`).join(''):'<tr><td colspan="9">No matching EMI entries</td></tr>';return;}
   if(state.tab==='transfer'){$("genericHead").innerHTML='<tr><th>Date</th><th>Statement Bank</th><th>Transfer To / From Bank</th><th>Narration / Remark</th><th>Reference</th><th>Debit</th><th>Credit</th><th>Status</th><th>Action</th></tr>';$("genericBody").innerHTML=rows.map(r=>`<tr><td>${esc(r.transaction_date)}</td><td>${esc(bankKey(r))}</td><td>${num(r.credit)?'From: ':'To: '}${esc(transferLabel(r))}</td><td>${esc(r.bank_narration)}<div>${esc(r.user_remark)}</div></td><td>${esc(r.reference_number)}</td><td>${money(r.debit)}</td><td>${money(r.credit)}</td><td>${esc(r.posting_status)}</td><td><button class="btn" onclick="EktaAccounts.editLedgerRow('${esc(r.id)}')">Edit</button></td></tr>${ledgerEditId===String(r.id)?ledgerEditForm(r):''}`).join('')||'<tr><td colspan="9">No matching transfers</td></tr>';return;}
-  $("genericBody").innerHTML=rows.length?rows.map(r=>`<tr><td>${esc(r.transaction_date||"—")}</td><td style="white-space:normal;min-width:240px">${esc(r.bank_narration||"—")}${displayRemark(r)?`<div class="text-slate-500">${esc(displayRemark(r))}</div>`:""}</td><td>${esc(r.reference_number||"—")}</td><td>${["party","partyadvance","partybalance"].includes(state.tab)?tripEditor(r):esc(tripLabel(r.trip_id)||"—")}</td><td>${esc([trucks.get(String(r.truck_id)),drivers.get(String(r.driver_id)),parties.get(String(r.party_id)),r.party_group_code?`Company code ${r.party_group_code}`:null].filter(Boolean).join(" • ")||"—")}</td><td class="money">${r.debit?money(r.debit):"—"}</td><td class="money">${r.credit?money(r.credit):"—"}</td><td>${esc(r.posting_status||"—")}</td><td><button type="button" class="btn" onclick="EktaAccounts.editLedgerRow('${esc(r.id)}')">Edit</button></td></tr>${ledgerEditId===String(r.id)?ledgerEditForm(r):""}` ).join(""):`<tr><td colspan="9" class="text-center text-slate-400 py-10">${state.accountLoadError?"Ledger data unavailable.":"No saved entries for this ledger."}</td></tr>`;
+  $("genericBody").innerHTML=rows.length?rows.map(r=>`<tr><td>${esc(r.transaction_date||"—")}</td><td style="white-space:normal;min-width:240px">${esc(r.bank_narration||"—")}${displayRemark(r)?`<div class="text-slate-500">${esc(displayRemark(r))}</div>`:""}</td><td>${esc(r.reference_number||"—")}</td><td>${["party","partyadvance","partybalance"].includes(state.tab)?tripEditor(r):esc(tripLabel(r.trip_id)||r.market_trip_id||"—")}</td><td>${esc([(marketLabel(marketById(r.market_vehicle_id))||trucks.get(String(r.truck_id))),drivers.get(String(r.driver_id)),parties.get(String(r.party_id)),r.party_group_code?`Company code ${r.party_group_code}`:null].filter(Boolean).join(" • ")||"—")}</td><td class="money">${r.debit?money(r.debit):"—"}</td><td class="money">${r.credit?money(r.credit):"—"}</td><td>${esc(r.posting_status||"—")}</td><td><button type="button" class="btn" onclick="EktaAccounts.editLedgerRow('${esc(r.id)}')">Edit</button></td></tr>${ledgerEditId===String(r.id)?ledgerEditForm(r):""}` ).join(""):`<tr><td colspan="9" class="text-center text-slate-400 py-10">${state.accountLoadError?"Ledger data unavailable.":"No saved entries for this ledger."}</td></tr>`;
  }
 function setBusy(v){state.busy=v;$("acBusy")?.classList.toggle("hidden",!v);if($("acAnalyzeBtn"))$("acAnalyzeBtn").disabled=v||!state.file}
 async function analyze(){
@@ -949,8 +962,8 @@ function receiptRemark(r){
  return [code,name,label,original&&!generic.includes(shorthand)?original:''].filter(Boolean).join(' ');
 }
 function displayRemark(r){return receiptRemark(r)??r.user_remark;}
-function reportRemark(r){if(r.category==='BANK_TRANSFER')return ['INTERNAL BANK TRANSFER',num(r.credit)?'FROM':'TO',transferLabel(r),r.user_remark].filter(Boolean).join(' ');const receipt=receiptRemark(r);if(receipt!==null)return receipt.toUpperCase();const c=r.category||'SUSPENSE',t=state.trucks.find(x=>x.id===r.truck_id),p=state.parties.find(x=>x.id===r.party_id);let label=categories.find(x=>x[0]===c)?.[1]||c;if(c==='PARTY_BALANCE'&&partyKind(p)==='BILLING')label='BILLING PAYMENT';if(c==='FASTAG_TOLL')label='FASTAG RECHARGE';if(c==='DRIVER_ADVANCE'&&num(r.credit))label='DRIVER ADVANCE REVERSAL';if(personCategory(c)&&num(r.credit)&&c!=='EXTRA_FREIGHT_RETURN')label='DASTI RETURN';return [personName(r),p?clean(p.party_code||p.code).split(/__UNIT__|_UNIT_/)[0]:null,t?.truck_number,label,clean(r.user_remark).replace(/^PERSON: [^;]+;\s*/i,'')].filter(Boolean).join(' ').toUpperCase();}
-function statementReport(){return state.rows.map((r,i)=>{const x=r.savedPayload||{},g=getSuggestion(i),saved=!!r.db_id;const mapped=saved?x:{transfer_to_bank:g.category==='BANK_TRANSFER'?state.reviewSelections[i]?.transfer_to_bank:null,category:g.category,truck_id:truckCats.has(g.category)?g.truck?.id:null,party_id:g.party?.id,user_remark:personCategory(g.category)&&validPerson(state.reviewSelections[i]?.person)?personRemark(state.reviewSelections[i].person,r.user_remark):r.user_remark};return {...mapped,transaction_date:r.date,bank_narration:r.narration,reference_number:r.reference,debit:r.debit,credit:r.credit,closing_balance:r.closing_balance,posting_status:saved?r.status:'PENDING — NOT SAVED'};});}
+function reportRemark(r){if(r.category==='BANK_TRANSFER')return ['INTERNAL BANK TRANSFER',num(r.credit)?'FROM':'TO',transferLabel(r),r.user_remark].filter(Boolean).join(' ');const receipt=receiptRemark(r);if(receipt!==null)return receipt.toUpperCase();const c=r.category||'SUSPENSE',t=state.trucks.find(x=>x.id===r.truck_id),p=state.parties.find(x=>x.id===r.party_id);let label=categories.find(x=>x[0]===c)?.[1]||c;if(c==='PARTY_BALANCE'&&partyKind(p)==='BILLING')label='BILLING PAYMENT';if(c==='FASTAG_TOLL')label='FASTAG RECHARGE';if(c==='DRIVER_ADVANCE'&&num(r.credit))label='DRIVER ADVANCE REVERSAL';if(personCategory(c)&&num(r.credit)&&c!=='EXTRA_FREIGHT_RETURN')label='DASTI RETURN';return [personName(r),p?clean(p.party_code||p.code).split(/__UNIT__|_UNIT_/)[0]:null,marketLabel(marketById(r.market_vehicle_id))||t?.truck_number,label,clean(r.user_remark).replace(/^PERSON: [^;]+;\s*/i,'')].filter(Boolean).join(' ').toUpperCase();}
+function statementReport(){return state.rows.map((r,i)=>{const x=r.savedPayload||{},g=getSuggestion(i),saved=!!r.db_id;const mapped=saved?x:{transfer_to_bank:g.category==='BANK_TRANSFER'?state.reviewSelections[i]?.transfer_to_bank:null,category:g.category,market_vehicle_id:g.truck?.market?g.truck.id:null,truck_id:truckCats.has(g.category)&&!g.truck?.market?g.truck?.id:null,party_id:g.party?.id,user_remark:personCategory(g.category)&&validPerson(state.reviewSelections[i]?.person)?personRemark(state.reviewSelections[i].person,r.user_remark):r.user_remark};return {...mapped,transaction_date:r.date,bank_narration:r.narration,reference_number:r.reference,debit:r.debit,credit:r.credit,closing_balance:r.closing_balance,posting_status:saved?r.status:'PENDING — NOT SAVED'};});}
 function compactRecords(rows,bank=false){if(bank)return [['Date','Narration','Remark','Debit','Credit','Bank Balance','Status'],...rows.map(r=>[r.transaction_date,r.bank_narration??'',reportRemark(r),num(r.debit),num(r.credit),r.closing_balance??'',r.posting_status]),['TOTAL','','',loanTotals(rows).debit,loanTotals(rows).credit,'','']];return [['Date','Debit','Credit',bank?'Bank balance':'Net debit - credit','Remark','Status'],...rows.map(r=>[r.transaction_date,num(r.debit),num(r.credit),bank?r.closing_balance??'':num(r.debit)-num(r.credit),reportRemark(r),r.posting_status]),['TOTAL',loanTotals(rows).debit,loanTotals(rows).credit,'','','']];}
 function printReport(rows,title,bank=false){if(!rows.length)return alert('No entries');const w=window.open('','_blank');if(!w)return alert('Allow popups to print');const records=compactRecords(rows,bank);let balance='';if(bank){const a=window.EktaBankParser.validate(state.rows),first=a.direction==='newest-first'?rows.at(-1):rows[0],last=a.direction==='newest-first'?rows[0]:rows.at(-1);balance='Opening '+money(num(first.closing_balance)+num(first.debit)-num(first.credit))+' | Closing '+money(last.closing_balance);}w.document.write(`<!doctype html><html><head><title>${esc(title)}</title><style>@page{size:A4 portrait;margin:8mm}body{font:10px Arial;color:#172033}h1,h2,p{text-align:center;margin:4px}table{width:100%;border-collapse:collapse;table-layout:fixed}th,td{border:1px solid #bbb;padding:3px;overflow-wrap:anywhere}th{background:#eee}${bank?'th:nth-child(1){width:9%}th:nth-child(2){width:30%}th:nth-child(3){width:25%}th:nth-child(4),th:nth-child(5),th:nth-child(6){width:9%}th:nth-child(7){width:9%}td:nth-child(4),td:nth-child(5),td:nth-child(6){text-align:right}':'th:nth-child(5){width:40%}td:nth-child(2),td:nth-child(3),td:nth-child(4){text-align:right}'}thead{display:table-header-group}tr{break-inside:avoid}</style></head><body><h1>EKTA TRANSPORT</h1><h2>${esc(title)}</h2><p>${esc(balance)} · ${rows.length} entries</p><table><thead><tr>${records[0].map(v=>'<th>'+esc(v)+'</th>').join('')}</tr></thead><tbody>${records.slice(1).map(r=>'<tr>'+r.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')}</tbody></table></body></html>`);w.document.close();w.focus();w.print();}
 function statementExportRows(){
@@ -1022,7 +1035,8 @@ async function persistMaster(i,forceSuspense=false){
   const payload={transfer_to_bank:!forceSuspense&&category==='BANK_TRANSFER'?state.reviewSelections[i].transfer_to_bank:null,transaction_date:date,bank_narration:r.narration||null,reference_number:ref,debit:num(r.debit),credit:num(r.credit),closing_balance:hasBalance(r)?Number(r.closing_balance):null,user_remark:reversalOriginal?'ADVANCE_REVERSAL_OF:'+clean(state.reviewSelections[i].originalRef).toUpperCase()+'; '+clean(r.user_remark):clean(r.user_remark)||null,ai_remark:r.ai_remark||null,category:forceSuspense?'SUSPENSE':reversalOriginal?'DRIVER_ADVANCE':category,posting_status:forceSuspense?'SUSPENSE':'CONFIRMED',party_id:forceSuspense||category==='BANK_TRANSFER'?null:party?.id||null,vendor_id:forceSuspense?null:category==='VENDOR_PAYMENT'?selectedVendor?.id||null:null,truck_id:forceSuspense||category==='BANK_TRANSFER'?null:reversalOriginal?.truck_id||truck?.id||null,driver_id:forceSuspense?null:reversalOriginal?.driver_id||(driverCats.has(category)?driver?.id||null:null),trip_id:null,bank_name:state.selectedBank.split('-')[0],bank_account_name:state.selectedBank,quantity_litres:forceSuspense?null:category==='DIESEL'?Number(state.reviewSelections[i]?.litres):null,confirmed_at:new Date().toISOString()};
   if(!forceSuspense&&!truckCats.has(category)&&!reversalOriginal&&category!=='VENDOR_PAYMENT')payload.truck_id=null;
   if(!forceSuspense&&personCategory(category)){payload.user_remark=personRemark(state.reviewSelections[i].person,r.user_remark);payload.truck_id=null;payload.party_id=null;}
-  if(payload.category==='UNLOADING'){const t=await unloadingTrip(payload.truck_id,date);payload.trip_id=t?.id||null;payload.party_id=t?.party_id||null;}
+  if(payload.category==='UNLOADING'&&truck?.market){payload.market_vehicle_id=truck.id;payload.truck_id=null;payload.party_id=null;}
+  if(payload.category==='UNLOADING'&&!truck?.market){const t=await unloadingTrip(payload.truck_id,date);payload.trip_id=t?.id||null;payload.party_id=t?.party_id||null;}
   const {data,error}=await S.from('account_transactions').insert(payload).select('id').single();
   if(error)throw error;
   r.savedPayload={...payload,id:data.id};r.db_id=data.id;r.status=forceSuspense?'SUSPENSE':'CONFIRMED';renderRows();await loadMasters();
