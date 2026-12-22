@@ -867,6 +867,7 @@ if ($("partyType")) $("partyType").value = activePartySection || "Billing Client
         const showRates = true;
         units.classList.add("hidden");
         rates.classList.remove("hidden");
+        $("detentionPanel")?.classList.add("hidden");
         if (title) title.textContent = showRates ? "Party Rate List" : "Billing Companies & Units";
     }
 
@@ -1931,7 +1932,14 @@ if ($("partyType")) $("partyType").value = activePartySection || "Billing Client
         if ($("rateEffectiveFrom") && !$("rateEffectiveFrom").value) $("rateEffectiveFrom").value = new Date().toISOString().slice(0,10);
     }
 
+    let detCache=[], detReady=false, detToken=0;
+    function detentionAdd(a='',b='',c='') { const tr=document.createElement('tr'); tr.innerHTML=`<td><input type="number" min="1" step="1" class="border rounded p-2 w-full" value="${esc(a)}"></td><td><input type="number" min="1" step="1" class="border rounded p-2 w-full" value="${esc(b??'')}"></td><td><input type="number" min="0" step="0.01" class="border rounded p-2 w-full" value="${esc(c)}"></td><td><button type="button" class="text-red-700 p-2">Remove</button></td>`;tr.querySelector('button').onclick=()=>tr.remove();$('detRows').append(tr); }
+    function detentionTemplate(){ $('detRows').replaceChildren();detentionAdd(1,2,1000);detentionAdd(3,4,1200);detentionAdd(5,'',2000); }
+    async function detentionTab(show){$('billingRatesPanel').classList.toggle('hidden',show);$('detentionPanel').classList.toggle('hidden',!show);if(!show)return;const old=$('detParty').value;$('detParty').innerHTML='<option value="">Select Billing Party / UNIT</option>'+billingClients().map(p=>`<option value="${esc(p.id)}">${esc(p.party_code)} — ${esc(p.name)} — ${esc(p.city||'')}</option>`).join('');$('detParty').value=old||$('ratePartySelect').value;if(!$('detDate').value){const d=new Date();$('detDate').value=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}await detentionLoad();}
+    async function detentionLoad(){const token=++detToken;detReady=false;$('detSave').disabled=true;$('detStatus').textContent='Loading settings...';$('detRows').replaceChildren();$('detHistory').textContent='';try{const r=await window.supabaseClient.rpc('ekta_get_detention_slabs');if(token!==detToken)return;if(r.error)throw r.error;detCache=r.data||[];const rows=detCache.filter(x=>x.party_id===$('detParty').value);const dates=[...new Set(rows.map(x=>x.effective_from))].sort().reverse();$('detHistory').textContent='Saved effective dates: '+(dates.join(', ')||'None');const exact=rows.filter(x=>x.effective_from===$('detDate').value).sort((a,b)=>a.day_from-b.day_from);$('detMode').value=exact[0]?.calculation_mode||'AUTO';exact.forEach(x=>detentionAdd(x.day_from,x.day_to,x.rate_per_day));if(!exact.length)detentionAdd(1,'',0);detReady=true;$('detSave').disabled=false;$('detStatus').textContent=exact.length?'Existing settings loaded.':'New effective date — review rates before saving.';}catch(e){if(token===detToken)$('detStatus').textContent='Read failed: '+e.message;}}
+    async function detentionSave(){if(!detReady)return;const id=$('detParty').value,date=$('detDate').value,mode=$('detMode').value;try{if(!id||!date)throw Error('Select party and effective date');const slabs=[...$('detRows').rows].map(tr=>{const [a,b,c]=[...tr.querySelectorAll('input')].map(x=>x.value);if(!a||!c)throw Error('Enter day and rate');return {day_from:Number(a),day_to:b===''?null:Number(b),rate_per_day:Number(c)};});if(!confirm('Save detention settings for selected UNIT from '+date+'?'))return;$('detSave').disabled=true;detReady=false;const r=await window.supabaseClient.rpc('ekta_save_detention_slabs',{p_party_id:id,p_effective_from:date,p_mode:mode,p_slabs:slabs});if(r.error)throw r.error;if(r.data!==true)throw Error('Save not confirmed');await detentionLoad();$('detStatus').textContent='Settings saved. Refresh Billing Working Sheet.';}catch(e){$('detStatus').textContent=e.message;detReady=true;$('detSave').disabled=false;}}
     window.EktaParties = {
+        detentionTab, detentionLoad, detentionAdd, detentionTemplate, detentionSave,
         __initialized: true,
         init,
         refresh,
