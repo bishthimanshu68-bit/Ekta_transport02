@@ -633,7 +633,7 @@ async function replacePOD(id,slot){
  if(ocrBusy||podSaving)return;const t=trips.find(x=>String(x.id)===String(id));if(!t)return;
  try{await assertReplaceUnlocked(t);const key=slot===1?'POD_DOC_PATH':`POD_DOC_PATH_${slot}`;const path=getNote(t.notes,key);if(!path)throw Error('POD missing');
  const group=documentGroups(t).find(d=>d.paths.includes(path));if(group?.paths.length>1||podPaths(t).filter(x=>x===path).length>1)throw Error('Combined or shared POD: replacement blocked to protect other pages/LRs.');
- if(!confirm('Replace selected POD? Old file will be retained.'))return;openPODUpload(id);if(!$('podUploadModal').classList.contains('show'))return;replacement={id:String(id),slot,key,path};$('podUploadTitle').textContent='REPLACE POD — '+(t.trip_number||'');$('podUploadNote').textContent='Select one replacement POD and verify before saving.';$('podUploadFile').disabled=false;
+ if(!confirm('Replace selected POD? Old file will be retained.'))return;openPODUpload(id);if(!$('podUploadModal').classList.contains('show'))return;replacement={id:String(id),slot,key,path};$('podUploadTitle').textContent='REPLACE POD — '+(t.trip_number||'');$('podUploadNote').textContent='Select one replacement POD and verify before saving.';$('podUploadFile').disabled=false;$('podSaveAll').disabled=false;
  }catch(e){alert('Replace POD: '+e.message);}
 }
 async function showPODList(t){
@@ -773,7 +773,7 @@ async function savePODDocument(e){
   }
   const slots=replacement?[replacement.key]:keys.filter(k=>!getNote(notes,k));
   if(slots.length<podQueue.length)throw new Error("POD slots changed. Refresh and try again.");
-  if(billingOCR(t)){const existing=new Set(documentGroups({notes}).filter(d=>!replacement||d.slot!==replacement.slot).map(d=>clean(d.values.LR_NUMBER).toUpperCase()).filter(Boolean));if(podQueue.some(f=>existing.has(clean(f.ocr.LR_NUMBER).toUpperCase())))throw Error("LR already uploaded. Existing document remains safe; use original combined PDF for initial upload.");}
+  if(billingOCR(t)){const existing=new Set(keys.flatMap((key,i)=>{if(!getNote(notes,key)|| (replacement&&key===replacement.key))return [];return [clean(getNote(notes,`POD_LR_NUMBER_DOC_${i+1}`)).toUpperCase()].filter(Boolean);}));if(podQueue.some(f=>existing.has(clean(f.ocr.LR_NUMBER).toUpperCase())))throw Error("LR already uploaded. Existing document remains safe; use original combined PDF for initial upload.");}
   const sharedUploads=new Map();
   for(let i=0;i<podQueue.length;i++){
    const source=podQueue[i].sharedSource||podQueue[i];
@@ -794,11 +794,11 @@ async function savePODDocument(e){
   const r=await q.select("id");
   if(r.error)throw r.error;
   if(!r.data?.length)throw new Error("POD record changed during upload. Please retry.");
-  committed=true;replacement=null;try{if(new URLSearchParams(location.search).get("ledger_embed")==="1")window.opener?.postMessage({type:"ekta-pod-saved",tripId},location.origin)}catch(e){}const count=podQueue.length;podQueue=[];
+  committed=true;const wasReplacement=!!replacement;replacement=null;try{if(new URLSearchParams(location.search).get("ledger_embed")==="1")window.opener?.postMessage({type:"ekta-pod-saved",tripId},location.origin)}catch(e){}const count=podQueue.length;podQueue=[];
   await loadAll();
   const fresh=trips.find(x=>String(x.id)===String(tripId));if(fresh)showPODList(fresh);
   $("podUploadNote").textContent=`${count} POD(s) saved successfully. Add more without closing this form.`;
-  alert(`${count} POD(s) saved successfully.`);
+  alert(wasReplacement?"POD replaced successfully. Only the new PDF is linked.":`${count} POD(s) saved successfully.`);
  }catch(err){
   // Uploaded files are removed if the trip record could not be saved.
   if(!committed&&uploaded.length){const cleanup=await S.storage.from("pod-documents").remove(uploaded);if(cleanup.error)console.warn("POD cleanup required:",uploaded,cleanup.error)}
