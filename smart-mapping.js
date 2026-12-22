@@ -4,7 +4,7 @@ const tidy=x=>String(x??'').trim();
 const upper=x=>tidy(x).toUpperCase();
 const digits=x=>upper(x).replace(/\D/g,'');
 const fullTruck=/\b([A-Z]{2})[\s-]?(\d{1,2})[\s-]?([A-Z]{1,3})[\s-]?(\d{3,4})\b/g;
-const shorthand=/(?:^|[^A-Z0-9])(\d{3,4})\s*(?:ADV(?:ANCE)?|DIESEL|FUEL|EMI|REPAIR|MAINT|UREA|DEF|UNLOAD(?:ING)?|WORK|TOLL|FASTAG|HISSAB|HISAB|HISAAB|SETTLEMENT)\b/g;
+const shorthand=/(?:^|[^A-Z0-9])(\d{3,4})\s*(?:ADV(?:ANCE)?|DIESEL|DIESAL|DIEZEL|DEISEL|DEASL|DIEASL|DIZEL|DISAL|DISEL|FUEL|EMI|REPAIR|MAINT|UREA|DEF|UNLOAD(?:ING)?|WORK|TOLL|FASTAG|HISSAB|HISAB|HISAAB|SETTLEMENT)\b/g;
 function truckMatches(text,trucks){
  const u=upper(text),hits=new Map();let m;
  fullTruck.lastIndex=0;
@@ -13,6 +13,8 @@ function truckMatches(text,trucks){
  shorthand.lastIndex=0;
  while((m=shorthand.exec(u))){const code=m[1].replace(/^0+/,'');
   for(const t of trucks){const tail=digits(t.truck_number).replace(/^0+/,'');if(tail.endsWith(code))hits.set(String(t.id),t);}}
+ const reverseFuel=/\b(?:DIESEL|DIESAL|DIEZEL|DEISEL|DEASL|DIEASL|DIZEL|DISAL|DISEL|FUEL)\s*[:#-]?\s*(\d{3,4})(?![A-Z0-9.])/g;
+ while((m=reverseFuel.exec(u))){if(/^\s*(?:LTRS?|LITRES?|LITERS?|LT|L)\b/.test(u.slice(reverseFuel.lastIndex)))continue;for(const t of trucks){if(digits(t.truck_number).endsWith(m[1]))hits.set(String(t.id),t);}}
  return [...hits.values()];
 }
 function classify(text,debit,credit){const u=upper(text);const dr=Number(debit)>0,cr=Number(credit)>0;
@@ -20,7 +22,7 @@ function classify(text,debit,credit){const u=upper(text);const dr=Number(debit)>
  if(/(?:EMI|LOAN\s*(?:EMI|PAYMENT)|INSTALLMENT)/.test(u))return {category:'EMI_LOAN',label:'EMI / Loan',level:'SUGGESTED'};
  if(dr&&/(?:\d{3,4}\s*)?ADV(?:ANCE)?\b/.test(u))return {category:'DRIVER_ADVANCE',label:'Driver Advance — driver check',level:'REVIEW'};
  if(dr&&/(?:HISSAB|HISAB|HISAB|HISAAB|SETTLEMENT)/.test(u))return {category:'DRIVER_SETTLEMENT',label:'Driver Hissab / Settlement',level:'SUGGESTED'};
- if(dr&&/(?:DIESEL|FUEL)/.test(u))return {category:'DIESEL',label:'Diesel / Fuel',level:'SUGGESTED'};
+ if(dr&&/(?:DIESEL|DIESAL|DIEZEL|DEISEL|DEASL|DIEASL|DIZEL|DISAL|DISEL|FUEL)/.test(u))return {category:'DIESEL',label:'Diesel / Fuel',level:'SUGGESTED'};
  if(dr&&/(?:UREA|URIYA|DEF|ADBLUE)/.test(u))return {category:'UREA_DEF',label:'Urea / DEF',level:'SUGGESTED'};
  if(dr&&/(?:REPAIR|MAINT|PUNCTURE|TYRE|SERVICE|WORK)/.test(u))return {category:'REPAIR_MAINTENANCE',label:'Repair / Maintenance',level:'SUGGESTED'};
  if(dr&&/(?:UNLOAD|UNLOADING|LABOUR)/.test(u))return {category:'UNLOADING',label:'Unloading / Labour',level:'SUGGESTED'};
@@ -31,11 +33,14 @@ function classify(text,debit,credit){const u=upper(text);const dr=Number(debit)>
  return {category:'SUSPENSE',label:'Needs Review',level:'REVIEW'};
 }
 function suggest(row,trucks){const manual=tidy(row.user_remark),source=manual?'EMPLOYEE REMARK':'BANK NARRATION';
- const text=manual||tidy(row.narration),c=classify(text,row.debit,row.credit),found=truckMatches(text,trucks||[]);
+ const narration=tidy(row.narration||row.bank_narration);
+ let text=manual||narration,c=classify(text,row.debit,row.credit),found=truckMatches(text,trucks||[]);
+ if(manual&&c.category==='SUSPENSE'){const fallback=classify(narration,row.debit,row.credit);if(fallback.category==='DIESEL'){c=fallback;text=manual+' '+narration;found=truckMatches(text,trucks||[]);}}
+ if(c.category==='DIESEL'&&!found.length&&manual)found=truckMatches(narration,trucks||[]);
  const truck=found.length===1?found[0]:null;
  const isVehicleCategory=['DRIVER_ADVANCE','DRIVER_SETTLEMENT','DIESEL','UREA_DEF','REPAIR_MAINTENANCE','UNLOADING','EMI_LOAN','VEHICLE_SALE'].includes(c.category);
  const status=found.length>1?'AMBIGUOUS TRUCK':isVehicleCategory&&!truck?'TRUCK NOT VERIFIED':c.level==='REVIEW'?'NEEDS VERIFICATION':'SUGGESTED — CONFIRM';
- const litres=upper(text).match(/\b(\d+(?:\.\d+)?)\s*(?:LTR|LITRES?|LITERS?)\b/);
+ const litres=upper(text).match(/\b(\d+(?:\.\d+)?)\s*(?:LTRS?|LITRES?|LITERS?|LT|L)\b/);
  return {...c,source,status,truck_id:truck?.id||null,truck_number:truck?.truck_number||'',candidates:found.length,quantity_litres:litres?Number(litres[1]):null,verified:false};
 }
 root.EktaSmartMapping={suggest,truckMatches,classify};
