@@ -947,6 +947,15 @@ function renderGeneric(){
   $("genericBody").innerHTML=rows.length?rows.map(r=>`<tr><td>${esc(r.transaction_date||"—")}</td><td style="white-space:normal;min-width:240px">${esc(r.bank_narration||"—")}${displayRemark(r)?`<div class="text-slate-500">${esc(displayRemark(r))}</div>`:""}</td><td>${esc(r.reference_number||"—")}</td><td>${["party","partyadvance","partybalance"].includes(state.tab)?tripEditor(r):esc(tripLabel(r.trip_id)||r.market_trip_id||"—")}</td><td>${esc([(marketLabel(marketById(r.market_vehicle_id))||trucks.get(String(r.truck_id))),drivers.get(String(r.driver_id)),parties.get(String(r.party_id)),r.party_group_code?`Company code ${r.party_group_code}`:null].filter(Boolean).join(" • ")||"—")}</td><td class="money">${r.debit?money(r.debit):"—"}</td><td class="money">${r.credit?money(r.credit):"—"}</td><td>${esc(r.posting_status||"—")}</td><td><button type="button" class="btn" onclick="EktaAccounts.editLedgerRow('${esc(r.id)}')">Edit</button></td></tr>${ledgerEditId===String(r.id)?ledgerEditForm(r):""}` ).join(""):`<tr><td colspan="9" class="text-center text-slate-400 py-10">${state.accountLoadError?"Ledger data unavailable.":"No saved entries for this ledger."}</td></tr>`;
  }
 function setBusy(v){state.busy=v;$("acBusy")?.classList.toggle("hidden",!v);if($("acAnalyzeBtn"))$("acAnalyzeBtn").disabled=v||!state.file}
+async function saveImportHistory(file,bank,result){
+ const dates=result.rows.map(r=>statementDateISO(r.date));
+ if(!dates.length||dates.some(d=>!d))throw Error('Invalid statement dates');
+ const first=result.audit.direction==='newest-first'?result.rows.at(-1):result.rows[0];
+ const last=result.audit.direction==='newest-first'?result.rows[0]:result.rows.at(-1);
+ const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');
+ const {data,error}=await S.rpc('ekta_save_statement_import',{p_bank:bank.split('-')[0],p_account:bank,p_file_name:file.name,p_file_hash:hash,p_from:dates.slice().sort()[0],p_to:dates.slice().sort().at(-1),p_opening:Number(first.closing_balance)+num(first.debit)-num(first.credit),p_closing:Number(last.closing_balance),p_credit:result.audit.totalCredit,p_debit:result.audit.totalDebit,p_entries:dates.length});
+ if(error||!data)throw Error(error?.message||'Import ID missing');return data;
+}
 async function analyze(){
  if(!state.file||state.busy)return;
  const bank=$('acBankAccount')?.value||'';
@@ -955,6 +964,7 @@ async function analyze(){
  if(ext==='pdf'&&!bank.startsWith('ICICI'))return alert('Only ICICI PDF has been validated as a supported layout. Use a matching HDFC Excel statement.');
  if(['xls','xlsx'].includes(ext)&&!bank.startsWith('HDFC'))return alert('This Excel reader is configured for HDFC statements.');
  setBusy(true);
+ const file=state.file;state.importId=null;
  try{
   let result;
   if(ext==='pdf')result=await window.EktaBankParser.pdf(state.file);
@@ -981,9 +991,12 @@ async function analyze(){
   if(!state.rows.length)throw new Error('No transactions found.');
   const history=await loadAccountHistory();if(history.error)throw history.error;
   const used=new Set();for(const r of state.rows){const matches=history.data.filter(x=>x.bank_account_name===bank&&x.transaction_date===statementDateISO(r.date)&&clean(x.reference_number)===clean(r.bank_transaction_id||r.reference)&&num(x.debit)===num(r.debit)&&num(x.credit)===num(r.credit)&&clean(x.bank_narration)===clean(r.narration));if(matches.length===1&&!used.has(matches[0].id)&&['CONFIRMED','SUSPENSE'].includes(matches[0].posting_status)){const x=matches[0];used.add(x.id);r.db_id=x.id;r.status=x.posting_status;r.savedPayload=x;r.user_remark=x.user_remark;}}
+  if(state.file!==file||$('acBankAccount')?.value!==bank)throw Error('Statement selection changed; read again.');
+  state.importId=await saveImportHistory(file,bank,result);
+  if(state.file!==file||$('acBankAccount')?.value!==bank)throw Error('Statement selection changed; read again.');
   renderRows();
-  const summary=$('acSummary');if(summary)summary.textContent=state.rows.length+' extracted rows • '+bank+' (verified: ••••'+result.account.slice(-4)+') • BALANCE PASS ('+result.audit.checkedBalancePairs+' pairs) • Debit '+money(result.audit.totalDebit)+' • Credit '+money(result.audit.totalCredit)+' • Opening '+money(Number((result.audit.direction==='newest-first'?result.rows.at(-1):result.rows[0]).closing_balance)+Number((result.audit.direction==='newest-first'?result.rows.at(-1):result.rows[0]).debit)-Number((result.audit.direction==='newest-first'?result.rows.at(-1):result.rows[0]).credit))+' • Closing '+money((result.audit.direction==='newest-first'?result.rows[0]:result.rows.at(-1)).closing_balance)+' • EMPLOYEE CONFIRM REQUIRED.';
- }catch(e){state.rows=[];state.selectedBank='';renderRows();console.error('[BANK LOCAL IMPORT]',e);alert('Statement reading failed: '+e.message)}finally{setBusy(false)}
+  const summary=$('acSummary');if(summary)summary.textContent=state.rows.length+' extracted rows • '+bank+' (verified: ••••'+result.account.slice(-4)+') • BALANCE PASS ('+result.audit.checkedBalancePairs+' pairs) • Debit '+money(result.audit.totalDebit)+' • Credit '+money(result.audit.totalCredit)+' • Opening '+money(Number((result.audit.direction==='newest-first'?result.rows.at(-1):result.rows[0]).closing_balance)+Number((result.audit.direction==='newest-first'?result.rows.at(-1):result.rows[0]).debit)-Number((result.audit.direction==='newest-first'?result.rows.at(-1):result.rows[0]).credit))+' • Closing '+money((result.audit.direction==='newest-first'?result.rows[0]:result.rows.at(-1)).closing_balance)+' • Import ID: '+state.importId+' • EMPLOYEE CONFIRM REQUIRED.';
+ }catch(e){state.importId=null;state.rows=[];state.selectedBank='';renderRows();console.error('[BANK LOCAL IMPORT]',e);alert('Statement reading failed: '+e.message)}finally{setBusy(false)}
 }
 async function analyzeAI(){
  alert('Gemini is preserved in the source but disabled during read-only testing. Use your previous working module for Gemini.');return;
@@ -992,7 +1005,7 @@ async function analyzeAI(){
  const bank=$('acBankAccount')?.value||'';if(!bank)return alert('Select bank account first.');
  setBusy(true);try{state.rows=await ai(state.file);state.selectedBank=bank;renderRows()}catch(e){alert('Gemini reading failed: '+e.message)}finally{setBusy(false)}
 }
-function chooseFile(file){if(!file)return;state.file=file;state.rows=[];state.reviewSelections={};state.selectedBank="";renderRows();$("acFileStatus").textContent=file.name;$("acFileMeta").classList.remove("hidden");$("acFileMeta").innerHTML=`<b>${esc(file.name)}</b> • ${(file.size/1024/1024).toFixed(2)} MB`;$("acAnalyzeBtn").disabled=false}
+function chooseFile(file){if(!file||state.busy||state.postingRows?.size)return;state.importId=null;state.file=file;state.rows=[];state.reviewSelections={};state.selectedBank="";renderRows();$("acFileStatus").textContent=file.name;$("acFileMeta").classList.remove("hidden");$("acFileMeta").innerHTML=`<b>${esc(file.name)}</b> • ${(file.size/1024/1024).toFixed(2)} MB`;$("acAnalyzeBtn").disabled=false}
 // Export only the current locally extracted statement; no database writes.
 let personFilter='',personNames=[];
 const personCategory=c=>['DASTI','DASTI_UDHAR','EXTRA_FREIGHT_RETURN'].includes(c);
@@ -1029,8 +1042,8 @@ function printStatement(){const rows=statementExportRows();if(rows)printReport(r
 function printGeneral(){printReport(generalExportRows,(ledgerDefinitions.find(x=>x[0]===state.tab)?.[1]||'Ledger')+(personFilter?' — '+personFilter:''));}
 async function exportStatementExcel(){if(!state.rows.length)return alert('Read statement first');const rows=statementExportRows();if(!rows)return;try{if(!window.XLSX)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=ok;s.onerror=no;document.head.appendChild(s)});const wb=XLSX.utils.book_new();const add=(name,records,widths)=>{const ws=XLSX.utils.aoa_to_sheet(records);ws['!cols']=widths.map(wch=>({wch}));XLSX.utils.book_append_sheet(wb,ws,name);};add('Bank Statement',compactRecords(rows,true),[13,65,55,15,15,17,24]);add('Detailed Statement',[['Date','Narration','Original Remark','Debit','Credit','Balance','Category','Status'],...rows.map(r=>[r.transaction_date,r.bank_narration,r.user_remark,r.debit,r.credit,r.closing_balance,r.category,r.posting_status])],[13,55,45,15,15,17,25,24]);add('Pending Review',compactRecords(rows.filter(r=>r.posting_status!=='CONFIRMED'),true),[13,65,55,15,15,17,24]);XLSX.writeFile(wb,'Ekta_Statement_'+state.selectedBank+'.xlsx');}catch(e){alert('Export failed: '+e.message);}}
 function updateStatementExportButton(){const b=$('acExportExcelBtn');if(b){b.disabled=!state.rows.length;b.textContent='Export Excel';}}
-function bankSelectionChanged(){for(const id of ['acExportFrom','acExportTo']){const el=$(id);if(el)el.value='';}state.rows=[];state.reviewSelections={};state.selectedBank="";renderRows();if($("acSummary"))$("acSummary").textContent="Bank selection changed. Read & Validate again; previous review cleared. No saving enabled."}
-function resetStatement(){for(const id of ['acExportFrom','acExportTo']){const el=$(id);if(el)el.value='';}state.file=null;state.rows=[];state.reviewSelections={};if($("acFile"))$("acFile").value="";$("acFileStatus").textContent="No file selected";$("acFileMeta").classList.add("hidden");renderRows();setBusy(false)}
+function bankSelectionChanged(){if(state.postingRows?.size){$('acBankAccount').value=state.selectedBank;return;}state.importId=null;for(const id of ['acExportFrom','acExportTo']){const el=$(id);if(el)el.value='';}state.rows=[];state.reviewSelections={};state.selectedBank="";renderRows();if($("acSummary"))$("acSummary").textContent="Bank selection changed. Read & Validate again; previous review cleared. No saving enabled."}
+function resetStatement(){if(state.busy||state.postingRows?.size)return;state.importId=null;for(const id of ['acExportFrom','acExportTo']){const el=$(id);if(el)el.value='';}state.file=null;state.rows=[];state.reviewSelections={};if($("acFile"))$("acFile").value="";$("acFileStatus").textContent="No file selected";$("acFileMeta").classList.add("hidden");renderRows();setBusy(false)}
 async function persistMaster(i,forceSuspense=false){
  const r=state.rows[i];if(!r||r.status!=='PENDING'||state.postingRows?.has(i))return;
  if(!S?.from)return alert('Supabase is unavailable. Nothing saved.');
@@ -1077,6 +1090,7 @@ async function persistMaster(i,forceSuspense=false){
   if(!confirm('Adjust '+money(r.credit)+' against ORIGINAL ADVANCE '+originalRef+'? Driver and truck will be copied from the confirmed original.'))return;
  }
 
+ if(!state.importId)return alert('Read & Validate again: Import ID missing.');
  const ref=clean(r.bank_transaction_id||r.reference);
  if(!ref)return alert('Bank reference missing: manual review required to prevent duplicate posting.');
  state.postingRows??=new Set();state.postingRows.add(i);
@@ -1085,7 +1099,7 @@ async function persistMaster(i,forceSuspense=false){
   const {data:existing,error:checkError}=await S.from('account_transactions').select('id,transaction_date,debit,credit,bank_account_name,reference_number,bank_narration').eq('reference_number',ref).limit(1000);
   if(checkError)throw checkError;
   if((existing||[]).some(x=>x.bank_account_name===state.selectedBank&&x.transaction_date===date&&num(x.debit)===num(r.debit)&&num(x.credit)===num(r.credit)&&clean(x.bank_narration)===clean(r.narration)))return alert('This exact bank entry already exists. Duplicate save blocked.');
-  const payload={transfer_to_bank:!forceSuspense&&category==='BANK_TRANSFER'?state.reviewSelections[i].transfer_to_bank:null,transaction_date:date,bank_narration:r.narration||null,reference_number:ref,debit:num(r.debit),credit:num(r.credit),closing_balance:hasBalance(r)?Number(r.closing_balance):null,user_remark:reversalOriginal?'ADVANCE_REVERSAL_OF:'+clean(state.reviewSelections[i].originalRef).toUpperCase()+'; '+clean(r.user_remark):clean(r.user_remark)||null,ai_remark:r.ai_remark||null,category:forceSuspense?'SUSPENSE':reversalOriginal?'BANK_REVERSAL':category,posting_status:forceSuspense?'SUSPENSE':'CONFIRMED',party_id:forceSuspense||category==='BANK_TRANSFER'?null:party?.id||null,vendor_id:forceSuspense?null:category==='VENDOR_PAYMENT'?selectedVendor?.id||null:null,truck_id:forceSuspense||category==='BANK_TRANSFER'?null:reversalOriginal?.truck_id||truck?.id||null,driver_id:forceSuspense?null:reversalOriginal?.driver_id||(driverCats.has(category)?driver?.id||null:null),trip_id:null,bank_name:state.selectedBank.split('-')[0],bank_account_name:state.selectedBank,quantity_litres:forceSuspense?null:category==='DIESEL'?Number(state.reviewSelections[i]?.litres??window.EktaSmartMapping.suggest(r,state.trucks).quantity_litres):null,confirmed_at:new Date().toISOString()};
+  const payload={import_id:state.importId,transfer_to_bank:!forceSuspense&&category==='BANK_TRANSFER'?state.reviewSelections[i].transfer_to_bank:null,transaction_date:date,bank_narration:r.narration||null,reference_number:ref,debit:num(r.debit),credit:num(r.credit),closing_balance:hasBalance(r)?Number(r.closing_balance):null,user_remark:reversalOriginal?'ADVANCE_REVERSAL_OF:'+clean(state.reviewSelections[i].originalRef).toUpperCase()+'; '+clean(r.user_remark):clean(r.user_remark)||null,ai_remark:r.ai_remark||null,category:forceSuspense?'SUSPENSE':reversalOriginal?'BANK_REVERSAL':category,posting_status:forceSuspense?'SUSPENSE':'CONFIRMED',party_id:forceSuspense||category==='BANK_TRANSFER'?null:party?.id||null,vendor_id:forceSuspense?null:category==='VENDOR_PAYMENT'?selectedVendor?.id||null:null,truck_id:forceSuspense||category==='BANK_TRANSFER'?null:reversalOriginal?.truck_id||truck?.id||null,driver_id:forceSuspense?null:reversalOriginal?.driver_id||(driverCats.has(category)?driver?.id||null:null),trip_id:null,bank_name:state.selectedBank.split('-')[0],bank_account_name:state.selectedBank,quantity_litres:forceSuspense?null:category==='DIESEL'?Number(state.reviewSelections[i]?.litres??window.EktaSmartMapping.suggest(r,state.trucks).quantity_litres):null,confirmed_at:new Date().toISOString()};
   if(!forceSuspense&&!truckCats.has(category)&&!reversalOriginal&&category!=='VENDOR_PAYMENT')payload.truck_id=null;
   if(!forceSuspense&&personCategory(category)){payload.user_remark=personRemark(state.reviewSelections[i].person,r.user_remark);payload.truck_id=null;payload.party_id=null;}
   if(payload.category==='UNLOADING'&&truck?.market){payload.market_vehicle_id=truck.id;payload.truck_id=null;payload.party_id=null;}
