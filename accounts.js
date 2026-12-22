@@ -505,7 +505,7 @@ function renderInlineForm(i){
  const chooseTruck=()=>field('Truck number (type to filter)',`<input ${disabled} data-ekta-suggest="truck" data-ekta-row="${i}" value="${esc(sel.truckText??truck?.truck_number??'')}" placeholder="e.g. 4567" style="${inputStyle}" onchange="EktaAccounts.setTruckText(${i},this.value)">`);
  const chooseDriver=()=>field('Assigned driver (type / select)',`<input ${disabled} data-ekta-suggest="driver" data-ekta-row="${i}" style="${inputStyle};font-weight:400;font-size:13px" placeholder="Type driver name" value="${esc(sel.driverText??(driver?(driver.driver_name||driver.name||driver.full_name||''):''))}" onchange="EktaAccounts.setDriverText(${i},this.value)">`);
  const vendor=state.vendors.find(v=>String(v.id)===String(sel.vendor_id));
- const vendorField=()=>field('Vendor code / name',`<input ${disabled} data-ekta-suggest="vendor" data-ekta-row="${i}" value="${esc(sel.vendorText??vendor?.vendor_code??'')}" placeholder="V0001" style="${inputStyle}" onchange="EktaAccounts.setVendorCode(${i},this.value)"><small>${esc(vendor?.name||'Choose Vendor Code from list')}</small>`);
+ const vendorField=()=>field('Vendor code / name',`<input ${disabled} data-ekta-suggest="vendor" data-ekta-row="${i}" value="${esc(sel.vendorText??vendor?.vendor_code??'')}" placeholder="Code or vendor name" style="${inputStyle}" onchange="EktaAccounts.setVendorCode(${i},this.value)"><small>${esc(vendor?.name||'Choose Vendor Code from list')}</small>`);
  const partyField=()=>field('Party code / name (type to search)',`<input ${disabled} value="${esc(sel.partyCode??instruction?.code??'')}" placeholder="e.g. 420" style="${inputStyle}" oninput="EktaAccounts.setPartyCode(${i},this.value)" onchange="EktaAccounts.refreshReview()">`)+field('Party / branch',`<select ${disabled} style="${inputStyle}" onchange="EktaAccounts.setChoice(${i},'party_id',this.value)"><option value="">Choose exact party / branch</option>${state.parties.filter(p=>partySearchMatches(p,sel.partyCode??instruction?.code)&&(!partyTypeForSelection(i)||partyKind(p)===partyTypeForSelection(i))).map(p=>`<option value="${esc(p.id)}" ${String(party?.id)===String(p.id)?'selected':''}>${esc((p.party_code||p.code||'')+' '+(p.name||p.party_name||'')+' '+(p.location||p.city||''))}</option>`).join('')}</select>`);
  let extra='';
  if(category==='BANK_TRANSFER')extra=field(r.credit?'Transfer From Bank':'Transfer To Bank',`<select ${disabled} style="${inputStyle}" onchange="EktaAccounts.setChoice(${i},'transfer_to_bank',this.value)">${transferOptions(state.selectedBank,sel.transfer_to_bank)}</select>`);
@@ -546,7 +546,7 @@ function suggestionValues(input){
  if(kind==='editUnloadingTruck')return [...new Set(vehicleChoices('UNLOADING').map(t=>clean(t.truck_number)).filter(Boolean))];
  if(kind==='truck')return [...new Set(vehicleChoices(input.id==='ledgerEdittruck_id'?editCategoryCode():getSuggestion(row).category).map(t=>clean(t.truck_number)).filter(Boolean))];
  if(kind==='driver')return [...new Set(state.drivers.map(d=>clean(d.driver_name||d.name||d.full_name)).filter(Boolean))];
- if(kind==='vendor')return [...new Set(state.vendors.map(v=>clean(v.vendor_code)).filter(Boolean))];
+ if(kind==='vendor')return [...new Set(state.vendors.map(vendorLabel).filter(Boolean))];
  if(kind==='category')return categories.filter(([v])=>allowedCustom(v,r)&&!(r?.credit&&['DRIVER_ADVANCE','DRIVER_SETTLEMENT','DIESEL','UREA_DEF','REPAIR_MAINTENANCE','UNLOADING','VEHICLE_LOAN_EMI','CHASSIS_LOAN_EMI','BODY_LOAN_EMI','EMI_BOUNCE_CHARGE','HOME_LOAN_EMI','VENDOR_PAYMENT'].includes(v))).map(([,n])=>n);
  return [];
 }
@@ -602,12 +602,15 @@ function setTruckText(i,value){const matches=vehicleChoices(getSuggestion(i).cat
 function setLitres(i,v){if(state.rows[i]?.status!=='PENDING')return;state.reviewSelections[i]??={};state.reviewSelections[i].litres=clean(v);}
 function setOriginalRef(i,v){if(state.rows[i]?.status!=='PENDING')return;state.reviewSelections[i]??={};state.reviewSelections[i].originalRef=clean(v).toUpperCase();}
 function setRemark(i,v){if(!state.rows[i]||state.rows[i].status!=='PENDING')return;state.rows[i].user_remark=v;renderRows()}
+function vendorLabel(v){return [clean(v.vendor_code),clean(v.name)].filter(Boolean).join(' | ');}
+function resolveVendor(value){const q=clean(value).toUpperCase();if(!q)return null;const hits=state.vendors.filter(v=>[v.vendor_code,v.name,vendorLabel(v)].some(x=>clean(x).toUpperCase()===q));return hits.length===1?hits[0]:null;}
 function setVendorCode(i,value){
- const code=clean(value).toUpperCase();
- const matches=state.vendors.filter(v=>clean(v.vendor_code).toUpperCase()===code);
- if(matches.length!==1){alert('Vendor Code not found or not unique. Check Vendor Master.');return;}
- state.reviewSelections[i]??={};state.reviewSelections[i].vendorText=code;setChoice(i,'vendor_id',matches[0].id);
+ if(state.rows[i]?.status!=='PENDING')return;
+ const v=resolveVendor(value);state.reviewSelections[i]??={};state.reviewSelections[i].vendorText=v?clean(v.vendor_code):clean(value);setChoice(i,'vendor_id',v?.id||null);
+ if(!v&&clean(value))alert('Select an exact Vendor Code or Name from Vendor Master.');
 }
+function refreshEditVendor(){const v=resolveVendor($('ledgerEditVendorCode')?.value);if($('ledgerEditVendorName'))$('ledgerEditVendorName').value=v?.name||'';if(v)$('ledgerEditVendorCode').value=v.vendor_code;}
+for(const event of ['input','change'])document.addEventListener(event,e=>{if(e.target.id==='ledgerEditVendorCode'){if(event==='change')refreshEditVendor();else if($('ledgerEditVendorName'))$('ledgerEditVendorName').value=resolveVendor(e.target.value)?.name||'';}});
 function setDriverText(i,text){
  if(!state.rows[i]||state.rows[i].status!=='PENDING')return;
  const value=clean(text), matches=state.drivers.filter(d=>norm(d.driver_name||d.name||d.full_name)===norm(value));
@@ -617,7 +620,7 @@ function setDriverText(i,text){
  if(matches.length!==1&&value)alert(matches.length?'Multiple drivers have this name. Verify the correct driver before saving.':'Driver not found in Driver Master. Choose a name from suggestions.');
  renderRows();
 }
-function setChoice(i,k,v){if(!state.rows[i]||state.rows[i].status!=='PENDING')return;state.reviewSelections[i]??={};state.reviewSelections[i][k]=v;if(k==='truck_id')delete state.reviewSelections[i].driver_id;if(k==='category'){delete state.reviewSelections[i].truckText;delete state.reviewSelections[i].truck_id;delete state.reviewSelections[i].party_id;delete state.reviewSelections[i].vendor_id;delete state.reviewSelections[i].transfer_to_bank;}renderRows()}
+function setChoice(i,k,v){if(!state.rows[i]||state.rows[i].status!=='PENDING')return;state.reviewSelections[i]??={};state.reviewSelections[i][k]=v;if(k==='truck_id')delete state.reviewSelections[i].driver_id;if(k==='category'){delete state.reviewSelections[i].truckText;delete state.reviewSelections[i].truck_id;delete state.reviewSelections[i].party_id;delete state.reviewSelections[i].vendor_id;delete state.reviewSelections[i].vendorText;delete state.reviewSelections[i].transfer_to_bank;}renderRows()}
 function renderDashboard(){
  renderLedgerCards();
  renderMonthlyFlow();
@@ -729,6 +732,7 @@ function editPartyList(c){return state.parties.filter(p=>partyKind(p)===(['BILLI
 function editFields(c,r){
  const field=(label,id,value,kind)=>`<label style="display:flex;flex-direction:column;gap:3px;font-size:10px">${label}<input id="ledgerEdit${id}" data-ekta-suggest="${kind}" autocomplete="off" class="border rounded p-2 text-xs" value="${esc(value||'')}"></label>`;
  let out='';
+ if(c==='VENDOR_PAYMENT'){const v=state.vendors.find(x=>String(x.id)===String(r.vendor_id));return field('Vendor Code / Search','VendorCode',v?.vendor_code,'vendor')+`<label style="display:flex;flex-direction:column;gap:3px;font-size:10px">Vendor Name<input id="ledgerEditVendorName" readonly class="border rounded p-2 text-xs" style="min-width:200px;background:#f1f5f9" value="${esc(v?.name||'')}"></label>`+field('Truck (optional)','truck_id',state.trucks.find(t=>String(t.id)===String(r.truck_id))?.truck_number,'truck');}
  if(['BILLING_RETURN_UI','TRANSPORTER_RETURN_UI'].includes(c))return `<label style="display:flex;flex-direction:column;gap:3px;font-size:10px">Party Code<input id="ledgerEditReturnCode" data-ekta-suggest="returnCode" autocomplete="off" class="border rounded p-2 text-xs" style="width:125px"></label><label style="display:flex;flex-direction:column;gap:3px;font-size:10px">Party Name / Branch<select id="ledgerEditReturnParty" class="border rounded p-2 text-xs" style="max-width:340px;min-width:220px"><option value="">Enter party code first</option></select></label>`;
  if(c==='BANK_TRANSFER')return `<label>${num(r.credit)?'Transfer From Bank':'Transfer To Bank'}<select id="ledgerEditTransferBank" class="border rounded p-2 block">${transferOptions(bankKey(r),r.transfer_to_bank)}</select></label>`;
  if(personCategory(c))return field('Person name','Person',personName(r),'editPerson');
@@ -792,21 +796,25 @@ async function saveLedgerEdit(id){
  }
  if(['VEHICLE_LOAN_EMI','CHASSIS_LOAN_EMI','BODY_LOAN_EMI','EMI_BOUNCE_CHARGE','HOME_LOAN_EMI'].includes(category)&&(!num(r.debit)||num(r.credit))&&!(category===r.category&&category!=='EMI_BOUNCE_CHARGE'&&num(r.credit)>0&&!num(r.debit)))return alert('New EMI must be a debit; existing loan credits may be corrected.');
  if(category==='DIESEL'&&(!truck_id||!num(r.quantity_litres)))return alert('Diesel entry needs a truck and saved litres.');
- if(category==='VENDOR_PAYMENT')return alert('Vendor payment corrections require vendor verification; this edit cannot safely change vendor linkage.');
+ const vendor=category==='VENDOR_PAYMENT'?resolveVendor(val('VendorCode')):null;
+ if(category==='VENDOR_PAYMENT'&&(!vendor||num(r.debit)<=0||num(r.credit)))return alert('Vendor payment requires a bank debit and an exact Vendor Code / Name.');
+ if(category==='VENDOR_PAYMENT'&&val('truck_id')&&!truck_id)return alert('Select an exact truck number or leave it blank.');
  if(clean(r.user_remark).startsWith('ADVANCE_REVERSAL_OF:')||category==='DRIVER_ADVANCE'&&num(r.credit))return alert('Advance reversal entries need a separate verified correction; not changed.');
- const changed=marketId!==(r.market_vehicle_id||null)||transferBank!==(r.transfer_to_bank||null)||category!==r.category||remark!==clean(r.user_remark)||truck_id!== (r.truck_id||null)||driver_id!==(r.driver_id||null)||party_id!==(r.party_id||null);
+ const changed=(vendor?.id||null)!==(r.vendor_id||null)||marketId!==(r.market_vehicle_id||null)||transferBank!==(r.transfer_to_bank||null)||category!==r.category||remark!==clean(r.user_remark)||truck_id!== (r.truck_id||null)||driver_id!==(r.driver_id||null)||party_id!==(r.party_id||null);
  if(!changed&&r.posting_status!=='SUSPENSE')return cancelLedgerEdit();
  if(!confirm('Correct this saved ledger entry? The original bank amount/date/reference will remain unchanged.'))return;
  state.busy=true;
  try{
-  const payload={category,transfer_to_bank:transferBank,posting_status:category==='SUSPENSE'?'SUSPENSE':'CONFIRMED',user_remark:remark||null,truck_id:truckCats.has(category)?truck_id:(category===r.category&&customLedgers.some(x=>x.code===category)?r.truck_id:null),driver_id:driverCats.has(category)?driver_id:null,party_id:['PARTY_BALANCE','PARTY_ADVANCE'].includes(category)?party_id:null,trip_id:['PARTY_BALANCE','PARTY_ADVANCE'].includes(category)&&r.party_id===party_id?r.trip_id:null};
+  const payload={category,vendor_id:vendor?.id||null,transfer_to_bank:transferBank,posting_status:category==='SUSPENSE'?'SUSPENSE':'CONFIRMED',user_remark:remark||null,truck_id:(truckCats.has(category)||category==='VENDOR_PAYMENT')?truck_id:(category===r.category&&customLedgers.some(x=>x.code===category)?r.truck_id:null),driver_id:driverCats.has(category)?driver_id:null,party_id:['PARTY_BALANCE','PARTY_ADVANCE'].includes(category)?party_id:null,trip_id:['PARTY_BALANCE','PARTY_ADVANCE'].includes(category)&&r.party_id===party_id?r.trip_id:null};
   if(['PARTY_BALANCE','PARTY_ADVANCE'].includes(category)){const p=state.parties.find(x=>String(x.id)===party_id);payload.party_group_code=clean(p?.party_code||p?.code).split(/__UNIT__|_UNIT_/)[0]||null;}else if(r.party_group_code)payload.party_group_code=null;
+  if(category==='VENDOR_PAYMENT')payload.confirmed_at=new Date().toISOString();
   payload.market_vehicle_id=marketId;payload.market_trip_id=marketId&&marketId===r.market_vehicle_id?r.market_trip_id:null;
   if(category==='UNLOADING'&&!marketId){const t=r.category==='UNLOADING'&&r.truck_id===truck_id&&r.trip_id?{id:r.trip_id,party_id:r.party_id}:await unloadingTrip(truck_id,r.transaction_date);payload.trip_id=t?.id||null;payload.party_id=t?.party_id||null;}
-  const {data,error}=await S.from('account_transactions').update(payload).eq('id',r.id).eq('category',r.category).eq('posting_status',r.posting_status).select('id,category,posting_status,market_vehicle_id,market_trip_id').single();
+  const {data,error}=await S.from('account_transactions').update(payload).eq('id',r.id).eq('category',r.category).eq('posting_status',r.posting_status).select('id,category,posting_status,vendor_id,market_vehicle_id,market_trip_id').single();
   if(error)throw error;if(!data)throw Error('Update not verified');
+  if(vendor&&(String(data.vendor_id)!==String(vendor.id)||data.category!=='VENDOR_PAYMENT'||data.posting_status!=='CONFIRMED'))throw Error('Vendor correction not verified; refresh before retrying.');
   if(marketId&&(String(data.market_vehicle_id)!==marketId||data.category!=='UNLOADING'||data.posting_status!=='CONFIRMED'))throw Error('Market unloading correction not verified; refresh before retrying.');
-  ledgerEditId=null;await loadMasters();renderGeneric();alert(marketId&&!data.market_trip_id?'Market unloading saved. No unique reporting trip linked; verify trip before POD billing.':'Ledger correction saved.');
+  ledgerEditId=null;await loadMasters();renderGeneric();alert(vendor?'Vendor payment confirmed. Removed from Suspense.':marketId&&!data.market_trip_id?'Market unloading saved. No unique reporting trip linked; verify trip before POD billing.':'Ledger correction saved.');
  }catch(e){alert('Correction not saved: '+(e.message||e))}finally{state.busy=false}
 }
 const bankHistory={bank:"",mode:"transaction",from:"",to:"",group:"",page:0};
