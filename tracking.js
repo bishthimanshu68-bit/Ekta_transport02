@@ -1202,7 +1202,12 @@ function syncFleetProgramCategory(){
  cs.value=matching.includes(old)?old:(feet&&matching.length===1?matching[0]:"");
  if(hint)hint.textContent=!selectedTruck?"Select a truck to auto-detect 32FT / 34FT.":!feet?"Vehicle size unavailable — select category manually.":`Fleet Master: ${feet}FT${matching.length>1?" • Choose one of the matching rate categories":matching.length===0?" • Rate category not listed yet":" • Category auto-selected"}`;
 }
+const etChargeKeys=['overloading','two_point','other'];
+function etIsTransporter(p){return ['transporter','transporters'].includes(clean(p?.party_type).toLowerCase().replace(/[^a-z]/g,''));}
+function etChargeFill(w={}){for(const k of etChargeKeys){$('etTC_'+k).value=w['charge_'+k]??'';$('etTC_'+k+'_remark').value=w['charge_'+k+'_remark']??'';}}
+function etChargeRead(){const v={};for(const k of etChargeKeys){const el=$('etTC_'+k),n=Number(el.value||0);if(!el.checkValidity()||!Number.isFinite(n)||n<0)throw Error('Invalid additional charge');v['charge_'+k]=Math.round(n*100)/100;v['charge_'+k+'_remark']=clean($('etTC_'+k+'_remark').value);}return v;}
 function updateProgramPartyFields(){
+ const extra=$("etTransportCharges");if(extra){extra.style.display=etIsTransporter(selectedParty)?"":"none";extra.querySelectorAll("input").forEach(e=>e.disabled=!etIsTransporter(selectedParty));}
  const p=selectedParty,isTransport=p&&!isBillingClient(p),isHaier=isHaierBillingParty(p),cats=programCategories();
  const cw=$("etProgramCategoryWrap"),hw=$("etProgramHaierWrap"),ww=$("etProgramWeightWrap"),cs=$("etProgramCategory");
  if(cw)cw.style.display=!isTransport?"":"none";
@@ -1740,7 +1745,7 @@ function fillProgramLoadingPoint(truckId){
 }
 function openProgram(){setProgramRequestContext(null);resetProgram();$("etProgramModal").classList.add("show");setTimeout(()=>$('etPTruck')?.focus(),50)}
 function openProgramForTruck(id){const t=truck(id);if(!t)return;if(activeTrip(id))return alertUser("This truck already has an active trip.");resetProgram();selectedTruck=t;$("etPTruck").value=t.truck_number||"";fillProgramLoadingPoint(t.id);syncFleetProgramCategory();$("etProgramModal").classList.add("show");setTimeout(()=>$('etPParty')?.focus(),50)}
-function resetProgram(){programEditTripId=null;selectedTruck=null;selectedParty=null;$("etPTruck").value="";$("etPDate").value=today();$("etPParty").value="";$("etPPartyType").value="";$("etPLoad").value="";$("etPTo").value="";$("etPSecond").value="";$("etPSecondWrap").style.display="none";$("etPRevenue").value="";$("etPRemark").value="";["etProgramCategory","etProgramHaier","etProgramWeight"].forEach(id=>{if($(id))$(id).value=""});programRates=[];updateProgramPartyFields();syncFleetProgramCategory();$("etTruckSuggestions").classList.remove("show");$("etPartySuggestions").classList.remove("show")}
+function resetProgram(){etChargeFill();programEditTripId=null;selectedTruck=null;selectedParty=null;$("etPTruck").value="";$("etPDate").value=today();$("etPParty").value="";$("etPPartyType").value="";$("etPLoad").value="";$("etPTo").value="";$("etPSecond").value="";$("etPSecondWrap").style.display="none";$("etPRevenue").value="";$("etPRemark").value="";["etProgramCategory","etProgramHaier","etProgramWeight"].forEach(id=>{if($(id))$(id).value=""});programRates=[];updateProgramPartyFields();syncFleetProgramCategory();$("etTruckSuggestions").classList.remove("show");$("etPartySuggestions").classList.remove("show")}
 // Fresh server check before each new Program insert. This is a client-side
 // safeguard; simultaneous requests still require a database-side constraint.
 async function assertNoActiveProgramInSupabase(truckId){
@@ -1808,7 +1813,16 @@ async function saveProgram(e){
  try{
   if(!programEditTripId)await assertNoActiveProgramInSupabase(selectedTruck.id);
   let payload={...base,tracking_status:"PROGRAM"};
-  let r=programEditTripId?await S.from(T.trips).update({party_id:payload.party_id,driver_id:payload.driver_id,from_location:lp,to_location:to,loading_point:lp,destination:to,program_date:pd,freight_amount:rev,revenue:rev,notes}).eq("id",programEditTripId).select().single():await S.from(T.trips).insert(payload).select().single();
+  let r;
+  if(programEditTripId){
+   const fresh=await S.from(T.trips).select('party_id,transporter_working,notes').eq('id',programEditTripId).single();if(fresh.error)throw fresh.error;
+   const old=fresh.data.transporter_working, original=trips.find(t=>String(t.id)===String(programEditTripId));
+   if(JSON.stringify(old??null)!==JSON.stringify(original?.transporter_working??null)||fresh.data.notes!==original?.notes)throw Error('Trip changed; refresh and reopen before saving');
+   const patch={party_id:payload.party_id,driver_id:payload.driver_id,from_location:lp,to_location:to,loading_point:lp,destination:to,program_date:pd,freight_amount:rev,revenue:rev,notes};
+   if(etIsTransporter(selectedParty))patch.transporter_working={...(old||{}),...etChargeRead()};
+   else if(etChargeKeys.some(k=>Number(old?.['charge_'+k]||0)>0))throw Error('Clear transporter charges before changing party type');
+   let q=S.from(T.trips).update(patch).eq('id',programEditTripId);q=old==null?q.is('transporter_working',null):q.eq('transporter_working',JSON.stringify(old));q=fresh.data.notes==null?q.is('notes',null):q.eq('notes',fresh.data.notes);r=await q.select().single();
+  }else{if(etIsTransporter(selectedParty))base.transporter_working=etChargeRead();payload={...base,tracking_status:'PROGRAM'};r=await S.from(T.trips).insert(payload).select().single();}
   if(!programEditTripId&&r.error&&(r.error.code==="23514"||clean(r.error.message).toLowerCase().includes("tracking_status"))){
    console.warn("[EKTA TRACKING] PROGRAM status constraint fallback used.");
    payload={...base,tracking_status:"LOADING"};
@@ -4484,6 +4498,7 @@ function openPendingProgram(id){
   if(data?.length){$("etPTo").value=data[0].destination||"";if(data[1]){$("etPSecondWrap").style.display="block";$("etPSecond").value=data[1].destination||"";}}
  });
  $("etPRevenue").value=getNote(t.notes,"FREIGHT_ENTERED_AT_PROGRAM")==="NO"?"":(t.freight_amount??"");$("etPRemark").value=clean(t.notes).replace(/\[[^\]]+\]/g,"").trim();
+ etChargeFill(t.transporter_working||{});
  $("etProgramModal").classList.add("show");
  loadProgramPartyRates().then(()=>{if(programEditTripId!==t.id)return;$("etProgramHaier").value=getNote(t.notes,"HAIER_BILLING_ARRANGEMENT")==="PENDING"?"":getNote(t.notes,"HAIER_BILLING_ARRANGEMENT");$("etProgramWeight").value=getNote(t.notes,"TRANSPORTER_WEIGHT_TON")==="PENDING"?"":getNote(t.notes,"TRANSPORTER_WEIGHT_TON");const cat=getNote(t.notes,"PROGRAM_RATE_CATEGORY");if([...$("etProgramCategory").options].some(x=>x.value===cat))$("etProgramCategory").value=cat});
 }
