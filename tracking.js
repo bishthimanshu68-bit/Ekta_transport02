@@ -1204,8 +1204,9 @@ function syncFleetProgramCategory(){
 }
 const etChargeKeys=['overloading','two_point','other'];
 function etIsTransporter(p){return ['transporter','transporters'].includes(clean(p?.party_type).toLowerCase().replace(/[^a-z]/g,''));}
-function etChargeFill(w={}){for(const k of etChargeKeys){$('etTC_'+k).value=w['charge_'+k]??'';$('etTC_'+k+'_remark').value=w['charge_'+k+'_remark']??'';}}
-function etChargeRead(){const v={};for(const k of etChargeKeys){const el=$('etTC_'+k),n=Number(el.value||0);if(!el.checkValidity()||!Number.isFinite(n)||n<0)throw Error('Invalid additional charge');v['charge_'+k]=Math.round(n*100)/100;v['charge_'+k+'_remark']=clean($('etTC_'+k+'_remark').value);}return v;}
+function etChargeTotal(){const total=etChargeKeys.reduce((sum,k)=>{const n=Number($('etTC_'+k)?.value||0);return sum+(Number.isFinite(n)&&n>=0?Math.round(n*100):0)},0)/100;const label=$('etTCTotal');if(label)label.textContent=total.toLocaleString('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2});}
+function etChargeFill(w={}){for(const k of etChargeKeys){const el=$('etTC_'+k);el.value=w['charge_'+k]??'';el.oninput=etChargeTotal;$('etTC_'+k+'_remark').value=w['charge_'+k+'_remark']??'';}const d=$('etTCDetails');if(d)d.open=false;etChargeTotal();}
+function etChargeRead(){const v={};for(const k of etChargeKeys){const el=$('etTC_'+k),n=Number(el.value||0);if(!el.checkValidity()||!Number.isFinite(n)||n<0){const d=$('etTCDetails');if(d)d.open=true;throw Error('Invalid additional charge');}v['charge_'+k]=Math.round(n*100)/100;v['charge_'+k+'_remark']=clean($('etTC_'+k+'_remark').value);}return v;}
 function updateProgramPartyFields(){
  const extra=$("etTransportCharges");if(extra){extra.style.display=etIsTransporter(selectedParty)?"":"none";extra.querySelectorAll("input").forEach(e=>e.disabled=!etIsTransporter(selectedParty));}
  const p=selectedParty,isTransport=p&&!isBillingClient(p),isHaier=isHaierBillingParty(p),cats=programCategories();
