@@ -619,24 +619,39 @@ async function saveInvoiceDamage(line,qty){
  const key='POD_PACKING_DAMAGE_QTY_DOC_'+slots[0];notes=notes.replace(new RegExp('\\[TRACKING:'+key+'=[^\\]]*\\]','gi'),'').trim()+' [TRACKING:'+key+'='+qty+']';
  let q=S().from(t._market?'market_trips':'trips').update({notes}).eq('id',t.id);q=old===null?q.is('notes',null):q.eq('notes',old);const result=await q.select('id,notes').single();if(result.error)throw result.error;if(result.data.notes!==notes)throw Error('POD save not confirmed.');t.notes=notes;render();
 }
-function preview(){if(!detentionReadOK)return alert('Detention settings unavailable. Refresh before billing.');if(!billingInvoiceCheckOK)return alert("Refresh: invoice status unavailable.");const first=trips.find(t=>selectedTrips.has(String(t.id)));const billingPartyId=billingPartyKey(first?.party_id||selected);const p=parties.find(x=>String(x.id)===String(billingPartyId));if(!p||direct(p)||norm(p.party_type)!=='billing client'){alert('Select one billing party before creating an invoice.');return;}const chosen=trips.filter(t=>selectedTrips.has(String(t.id))&&billingPartyKey(t.party_id)===billingPartyId&&!invoiceTripIds.has(String(t.id))&&ready(t)&&rate(t)>0);if(p.billing_mode==='MANUAL'){if(!window.EktaInvoice?.openManual)return alert('Manual invoice module unavailable');if(!confirm('Create standalone manual invoice? For a trip-linked bill, cancel and open the vehicle POD popup.'))return;window.EktaInvoice.openManual({party:p,lines:[]});return;}if(chosen.length!==selectedTrips.size){alert('Some selected trips are no longer eligible. Refresh and select again.');return;}if(!chosen.length){alert('Select at least one Ready for Billing trip with positive freight.');return;}if(!window.EktaInvoice){alert('Invoice module is not loaded.');return;}const lines=chosen.map(t=>({trip_id:t._market?null:t.id,market_trip_id:t._market?t.id:null,truck:trucks.find(x=>String(x.id)===String(t.truck_id))?.truck_number||'',lr:podSummary(t).lrDisplay,lr_date:podSummary(t).dates.join(', ')||String(t.lr_date||'').slice(0,10),from:podSummary(t).from||t.loading_point||t.from_location||'',to:podSummary(t).to||t.destination||t.to_location||'',qty:podSummary(t).qty==='—'?'':podSummary(t).qty,size:podSummary(t).sizes.join(' / ')||t.vehicle_category||'',reporting_date:reportingDate(t)||null,unloading_date:unloadingDate(t)||null,customer_invoice_no:podSummary(t).invoices||null,freight:rate(t),...(slabAmount(t)!==null?{detention:tripCharges(t).detention}:{})}));
+function buildDraftLines(p,chosen){const lines=chosen.map(t=>({trip_id:t._market?null:t.id,market_trip_id:t._market?t.id:null,truck:trucks.find(x=>String(x.id)===String(t.truck_id))?.truck_number||'',lr:podSummary(t).lrDisplay,lr_date:podSummary(t).dates.join(', ')||String(t.lr_date||'').slice(0,10),from:podSummary(t).from||t.loading_point||t.from_location||'',to:podSummary(t).to||t.destination||t.to_location||'',qty:podSummary(t).qty==='—'?'':podSummary(t).qty,size:podSummary(t).sizes.join(' / ')||t.vehicle_category||'',reporting_date:reportingDate(t)||null,unloading_date:unloadingDate(t)||null,customer_invoice_no:podSummary(t).invoices||null,freight:rate(t),...(slabAmount(t)!==null?{detention:tripCharges(t).detention}:{})}));
  if(/\bHAIER\b/i.test(String(p.name||'')) || /^315(?:_|$)/.test(String(p.party_code||''))){
-  if(!billingInvoiceCheckOK){alert('Invoice status could not be verified. Refresh first.');return;}
-  if(!unloadingAvailable&&chosen.some(t=>!note(t.notes,'BILLING_LABOUR')&&!note(t.notes,'POD_UNLOADING_CHARGE')&&t.unloading_charge==null))return alert('Accounts unloading unavailable. Refresh before billing.');
+  if(!billingInvoiceCheckOK){throw Error('Invoice status could not be verified. Refresh first.');}
+  if(!unloadingAvailable&&chosen.some(t=>!note(t.notes,'BILLING_LABOUR')&&!note(t.notes,'POD_UNLOADING_CHARGE')&&t.unloading_charge==null))throw Error('Accounts unloading unavailable. Refresh before billing.');
   const split=[];
   for(let i=0;i<chosen.length;i++){
    const t=chosen[i],base={...lines[i],...tripCharges(chosen[i])},docs=savedPODRows(t),expected=podSummary(t).lrs;
    if(expected.length<=1){const q=podSummary(t).damage;split.push({...base,other:base.other-(q==='—'?0:150*Number(q)),lr_date:ledgerDate(base.lr_date)});continue;}
-   if(!docs.length||docs.length!==expected.length){alert('Verify separate POD entries for '+base.truck+' before billing.');return;}
+   if(!docs.length||docs.length!==expected.length){throw Error('Verify separate POD entries for '+base.truck+' before billing.');}
    for(let j=0;j<docs.length;j++){
     const doc=docs[j],lr=String(doc['LR Number']||'').trim(),qty=String(doc['Quantity']??'').trim(),date=ledgerDate(doc['LR Date'])||ledgerDate(base.lr_date);
-    if(!lr||/\s+-\s+|[,;]/.test(lr)||!expected.includes(lr)||!/^\d+(?:\.\d+)?$/.test(qty)||Number(qty)<=0||!date){alert('Verify individual LR number, quantity and YYYY-MM-DD LR date for '+base.truck+' / '+lr);return;}
+    if(!lr||/\s+-\s+|[,;]/.test(lr)||!expected.includes(lr)||!/^\d+(?:\.\d+)?$/.test(qty)||Number(qty)<=0||!date){throw Error('Verify individual LR number, quantity and YYYY-MM-DD LR date for '+base.truck+' / '+lr);}
     const damage=String(doc['Packing Damage Qty']??'').trim();
     split.push({...base,detention:j===0?base.detention:0,labour:j===0?base.labour:0,ngt:j===0?base.ngt:0,incentive:j===0?base.incentive:0,other:(j===0?base.other:0)-150*Number(damage),lr,qty:Number(qty),lr_date:date,truck:t._market?base.truck:(doc['Vehicle Number']||base.truck),from:doc['From']||base.from,to:doc['To']||base.to,size:doc['Vehicle Size']||base.size,customer_invoice_no:doc['Invoice Number']||doc['Invoice No']||null,freight:j===0?base.freight:0.01});
    }
   }
-  window.EktaInvoice.openDraft({party:p,lines:split});return;
+  return split;
  }
+return lines;}
+async function draftCandidates(bill){
+ if(bill.status!=='DRAFT')throw Error('Draft only');
+ if(loading)throw Error('Ledger is loading; retry shortly');
+ await refresh();
+ if(!billingInvoiceCheckOK||!detentionReadOK||!rateTableReady)throw Error('Billing data unavailable; refresh and retry');
+ const p=parties.find(x=>String(x.id)===String(bill.party_id));
+ if(!p||workingParty(p)||p.billing_mode==='MANUAL')throw Error('Automatic billing party required');
+ const invoices=await ledgerReadAll(()=>S().from('ekta_freight_invoices').select('id').in('status',['DRAFT','ISSUED']));
+ const blocked=new Set(bill.lines.map(x=>x.market_trip_id?'market:'+x.market_trip_id:'own:'+x.trip_id));
+ for(let i=0;i<invoices.length;i+=100){const ids=invoices.slice(i,i+100).map(x=>x.id);const rows=await ledgerReadAll(()=>S().from('ekta_freight_invoice_lines').select('id,trip_id,market_trip_id').in('invoice_id',ids));for(const x of rows){if(x.market_trip_id||x.trip_id)blocked.add(x.market_trip_id?'market:'+x.market_trip_id:'own:'+x.trip_id);}}
+ const result=[];for(const t of trips){if(billingPartyKey(t.party_id)!==billingPartyKey(p.id)||blocked.has((t._market?'market:':'own:')+t.id)||invoiceTripIds.has(String(t.id))||!validTrip(t)||!ready(t)||rate(t)<=0||(t._market?'EKTA':t.issuing_firm)!==bill.issuing_firm)continue;try{const lines=buildDraftLines(p,[t]);result.push({lines});}catch(e){console.warn('Draft candidate excluded',t.id,e.message);}}
+ return result;
+}
+function preview(){if(!detentionReadOK)return alert('Detention settings unavailable. Refresh before billing.');if(!billingInvoiceCheckOK)return alert("Refresh: invoice status unavailable.");const first=trips.find(t=>selectedTrips.has(String(t.id)));const billingPartyId=billingPartyKey(first?.party_id||selected);const p=parties.find(x=>String(x.id)===String(billingPartyId));if(!p||direct(p)||norm(p.party_type)!=='billing client'){alert('Select one billing party before creating an invoice.');return;}const chosen=trips.filter(t=>selectedTrips.has(String(t.id))&&billingPartyKey(t.party_id)===billingPartyId&&!invoiceTripIds.has(String(t.id))&&ready(t)&&rate(t)>0);if(p.billing_mode==='MANUAL'){if(!window.EktaInvoice?.openManual)return alert('Manual invoice module unavailable');if(!confirm('Create standalone manual invoice? For a trip-linked bill, cancel and open the vehicle POD popup.'))return;window.EktaInvoice.openManual({party:p,lines:[]});return;}if(chosen.length!==selectedTrips.size){alert('Some selected trips are no longer eligible. Refresh and select again.');return;}if(!chosen.length){alert('Select at least one Ready for Billing trip with positive freight.');return;}if(!window.EktaInvoice){alert('Invoice module is not loaded.');return;}let lines;try{lines=buildDraftLines(p,chosen);}catch(e){return alert(e.message);}if(/\bHAIER\b/i.test(String(p.name||''))||/^315(?:_|$)/.test(String(p.party_code||''))){window.EktaInvoice.openDraft({party:p,lines});return;}
  const special=/LX\s*PANTOS/i.test(String(p.name||''));
  if(special||chosen.length===1){window.EktaInvoice.openDraft({party:p,lines});return;}
  const previous=document.getElementById('ektaCommonBillingMode');if(previous)previous.remove();
@@ -686,7 +701,7 @@ function filter(s){statusFilter=s;summarySelection=null;selected=null;selectedTr
  function open(){$('ektaLedgerPage')?.classList.remove('hidden');refresh();}
 function close(){if(window.EKTA_BILLING_STANDALONE){window.close();return;}$('ektaLedgerPage')?.classList.add('hidden');}
 function invoiceHistoryScope(){if(!window.EKTA_BILLING_STANDALONE||!summarySelection)return null;const ids=parties.filter(p=>!workingParty(p)&&summaryCompanyKey(p)===summarySelection.companyKey).map(p=>String(p.id));return {partyIds:ids,companyName:summaryCompanyName(parties.find(p=>!workingParty(p)&&summaryCompanyKey(p)===summarySelection.companyKey)||{})};}
- window.EktaPartyLedger={haierLRBuild:"HAIER-COMBINED-5",openDailyEntry(){const url=new URL("transporter-working-sheet.html",location.href);url.searchParams.set("daily","1");if(!window.open(url.href,"_blank"))alert("Please allow pop-ups to open Daily Entry.");},saveInvoiceDamage,invoiceHistoryScope,open,close,refresh,render,backToSummary,selectSummary,chooseBillingUnit,confirmHaierRoute,saveConsigneeInline,setType,select,searchInput,searchKey,filter,setStatementSearch,podAction,closePODOverlay,openBillingEntry,editRate,toggle,preview};
+ window.EktaPartyLedger={draftCandidates,haierLRBuild:"HAIER-COMBINED-5",openDailyEntry(){const url=new URL("transporter-working-sheet.html",location.href);url.searchParams.set("daily","1");if(!window.open(url.href,"_blank"))alert("Please allow pop-ups to open Daily Entry.");},saveInvoiceDamage,invoiceHistoryScope,open,close,refresh,render,backToSummary,selectSummary,chooseBillingUnit,confirmHaierRoute,saveConsigneeInline,setType,select,searchInput,searchKey,filter,setStatementSearch,podAction,closePODOverlay,openBillingEntry,editRate,toggle,preview};
 if(window.EKTA_BILLING_STANDALONE){
  document.addEventListener('DOMContentLoaded',async()=>{
   const params=new URLSearchParams(location.search);
