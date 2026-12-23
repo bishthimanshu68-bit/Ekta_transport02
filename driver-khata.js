@@ -341,6 +341,7 @@ $('kmExcelFile').addEventListener('change',()=>{$('kmFileName').textContent=$('k
  const current={};changedRoutes=new Map();
  for(const r of all){if(!r.id)continue;current[r.id]=r.route;if(previous[r.id]&&previous[r.id]!==r.route){r.changed=true;changedRoutes.set(r.id,{old:previous[r.id],next:r.route,truck:r.truck});}}
  try{localStorage.setItem(routeSnapshotKey,JSON.stringify(current))}catch{}
+ const pm=new Map(data.parties.map(p=>[String(p.id),p]));for(const t of data.trips){const w=t.transporter_working||{},o=w._transport_advance_owner,p=pm.get(String(t.party_id));if(!o||!['transporter','transporters'].includes(str(p?.party_type).toLowerCase())||str(t.trip_status).toLowerCase()==='cancelled')continue;const litres=Number(w.diesel_litres),amount=Number(w.diesel_amount),d=dm.get(String(o.driver_id));if(!d||!o.date||!(litres>0&&amount>0))continue;add({date:o.date,time:'',truck:getTruck(null,t.truck_id),pump:str(p.name),source:'Through Transporter',litres,amount,ref:str(t.trip_number),driver:str(d.name||d.driver_name),driverId:d.id,tripId:String(t.id)});}
  all.sort((a,b)=>b.date.localeCompare(a.date)||a.truck.localeCompare(b.truck));loaded=true;render();void loadFixedDriverPhotos(drivers);status(`${all.length} loaded trips · ${masterCount} route master rows · ${all.filter(r=>r.matched).length} matched · ${all.filter(r=>!r.matched).length} missing/review. ${changedRoutes.size?changedRoutes.size+' tracking route change(s) detected on this browser. ':''}Cancelled trips excluded.`);
  }catch(e){status('Could not load Trip Fixed Kharcha: '+e.message,true);console.error('[Driver Khata Fixed Kharcha]',e)}})();try{await loading}finally{loading=null}}
  ['fixedTruckSearch','fixedFromDate','fixedToDate'].forEach(id=>el(id).addEventListener('input',render));el('fixedRefresh').addEventListener('click',()=>load(true));window.ektaLoadFixedTrips=load;window.ektaFixedHisabRows=()=>loaded?all.map(r=>({...r})):null;window.ektaRefreshFixedTrips=()=>load(true);
@@ -385,7 +386,7 @@ $('kmExcelFile').addEventListener('change',()=>{$('kmFileName').textContent=$('k
  el('dieselRows').innerHTML=rows.map(r=>`<tr><td>${esc(r.date||'Date review')}</td><td>${esc(r.truck)}</td><td>${dieselDriverCell(r)}</td><td>${esc(r.pump)}</td><td>${esc(r.source)}</td><td>${fmt(r.litres)} L</td><td>${money(r.amount)}</td><td>${esc(r.ref)}</td></tr>`).join('')||'<tr><td colspan="8" class="empty">No matching diesel transactions.</td></tr>';
  }
  async function load(force=false){if(loading)return loading;if(loaded&&!force){render();return}if(!db()){note('Supabase unavailable. Check db.js.',true);return}note('Loading diesel from Fuel Management…');loading=(async()=>{try{
- const names=['hpcl_fuel_transactions','ekta_pump_ledger','ekta_pump_master','diesel_cash_entries','account_transactions','trucks','drivers','truck_driver_assignments'];
+ const names=['hpcl_fuel_transactions','ekta_pump_ledger','ekta_pump_master','diesel_cash_entries','account_transactions','trucks','drivers','truck_driver_assignments','trips','parties'];
  const results=await Promise.allSettled(names.map((n,i)=>readAll(n,i===4?q=>q.eq('posting_status','CONFIRMED').eq('category','DIESEL'):null)));
  const warnings=[];const data={};names.forEach((n,i)=>{data[n]=results[i].status==='fulfilled'?results[i].value:[];if(results[i].status!=='fulfilled')warnings.push(n+': '+results[i].reason.message)});
  if(warnings.length===names.length)throw Error(warnings.join('; '));
@@ -438,7 +439,7 @@ $('kmExcelFile').addEventListener('change',()=>{$('kmFileName').textContent=$('k
   const p=partyMap.get(String(t.party_id));const kind=str(p?.party_type).toLowerCase().replace(/[^a-z]/g,'');
   if(!['transporter','transporters'].includes(kind))continue;
   if(str(t.trip_status).toLowerCase()==='cancelled')continue;
-  const id=String(t.id),d=driverMap.get(String(pick(t,['driver_id','assigned_driver_id']))),truck=truckMap.get(String(t.truck_id)),when=date(t.transporter_working.driver_advance_date||t.loading_date);
+  const id=String(t.id),d=driverMap.get(String(t.transporter_working?._transport_advance_owner?.driver_id||pick(t,['driver_id','assigned_driver_id']))),truck=truckMap.get(String(t.truck_id)),when=date(t.transporter_working.driver_advance_date||t.loading_date);
   if(seen.has(id))continue;seen.add(id);
   if(!d||!truck||!when){review.push(str(t.trip_number)||id);reviewDetails.push({ref:str(t.trip_number)||id,truck:str(pick(truck,['truck_number','vehicle_number','registration_number']))||str(t.vehicle_number),driverId:d?.id||null,date:when});continue;}
   // A linked bank advance of the same amount is ambiguous; do not count it twice without review.
