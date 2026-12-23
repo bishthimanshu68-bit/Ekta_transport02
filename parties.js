@@ -720,7 +720,15 @@ if ($("partyType")) $("partyType").value = activePartySection || "Billing Client
         const body = $("partyTableBody");
         if (!body) return;
 
-        const list = getFilteredParties();
+        const list = getFilteredParties().sort((a, b) => {
+            const ac = numericPartyCode(a.party_code);
+            const bc = numericPartyCode(b.party_code);
+            if (ac !== null && bc !== null && ac !== bc) return ac - bc;
+            if (ac !== null && bc === null) return -1;
+            if (ac === null && bc !== null) return 1;
+            return String(a.party_code || "").localeCompare(String(b.party_code || ""), "en", { numeric: true, sensitivity: "base" })
+                || String(a.name || "").localeCompare(String(b.name || ""), "en", { sensitivity: "base" });
+        });
 
         if (!list.length) {
             body.innerHTML = `
