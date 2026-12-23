@@ -121,7 +121,7 @@ function renderInvoiceHistory(scope=invoiceScope()){
   filters.querySelectorAll('input').forEach(e=>e.addEventListener('input',()=>renderInvoiceHistory()));
   $('ektaHistoryClear').onclick=()=>{filters.querySelectorAll('input').forEach(e=>e.value='');renderInvoiceHistory();};
  }
- const shown=history.filter(x=>matchesInvoiceHistory(x,$('ektaHistoryNumber').value,$('ektaHistoryParty').value,$('ektaHistoryFrom').value,$('ektaHistoryTo').value)).sort((a,b)=>{const parse=x=>String(x.invoice_no||'').match(/^(.*\/)(\d+)$/);const aa=parse(a),bb=parse(b);if(aa&&bb)return aa[1].localeCompare(bb[1])||Number(aa[2])-Number(bb[2]);return aa?-1:bb?1:String(a.invoice_date).localeCompare(String(b.invoice_date));});
+ const shown=history.filter(x=>matchesInvoiceHistory(x,$('ektaHistoryNumber').value,$('ektaHistoryParty').value,$('ektaHistoryFrom').value,$('ektaHistoryTo').value)).sort((a,b)=>{const ad=a.status==='DRAFT',bd=b.status==='DRAFT';if(ad!==bd)return ad?1:-1;if(ad&&bd){const time=x=>{const t=Date.parse(x.created_at||'');return Number.isFinite(t)?t:Infinity;};return (time(a)-time(b))||String(a.created_at||'').localeCompare(String(b.created_at||''))||String(a.id).localeCompare(String(b.id));}const parse=x=>String(x.invoice_no||'').match(/^(.*\/)(\d+)$/);const aa=parse(a),bb=parse(b);if(aa&&bb)return aa[1].localeCompare(bb[1])||Number(aa[2])-Number(bb[2]);return aa?-1:bb?1:String(a.invoice_date).localeCompare(String(b.invoice_date));});
  const eligible=shown.filter(x=>isLXOnly(x)&&x.status==='ISSUED'&&x.invoice_no);
  const ids=new Set(eligible.map(x=>String(x.id)));
  for(const id of lxSummarySelection)if(!ids.has(id))lxSummarySelection.delete(id);
