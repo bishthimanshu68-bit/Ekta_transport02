@@ -1150,19 +1150,123 @@
     return true;
 }
 
-    function openPhotoPreview(url,name){
-        if(!url)return;
-        const old=$("driverPhotoLightbox"); if(old) old.remove();
-        const box=document.createElement("div");
-        box.id="driverPhotoLightbox";
-        box.className="fixed inset-0 z-[10001] bg-black/70 flex items-center justify-center p-6";
-        box.innerHTML=`<div class="relative max-w-[520px] max-h-[85vh]"><button type="button" class="absolute -right-3 -top-3 w-8 h-8 rounded-full bg-white text-slate-700 shadow-lg" onclick="this.closest('#driverPhotoLightbox').remove()"><i class="fa-solid fa-xmark"></i></button><img src="${esc(url)}" alt="${esc(name||'Driver Photo')}" class="max-w-full max-h-[80vh] rounded-2xl object-contain bg-white shadow-2xl"></div>`;
-        box.addEventListener("click",function(e){if(e.target===box)box.remove();});
-        document.body.appendChild(box);
+    let profileGeneration = 0;
+    let previewGeneration = 0;
+    let previewUrl = "";
+    function closeDocumentPreview(){
+        previewGeneration++;
+        const dialog=$("driverDocumentPreview");
+        if(dialog){dialog.close();dialog.remove();}
+        if(previewUrl){URL.revokeObjectURL(previewUrl);previewUrl="";}
+    }
+    async function documentBlob(doc){
+        const result=await window.supabaseClient.storage.from(DRIVER_DOC_BUCKET).download(doc.storage_path);
+        if(result.error)throw result.error;
+        if(!result.data?.size)throw new Error("Empty document");
+        return result.data;
+    }
+    function documentName(driver,doc,label){
+        const ext=String(doc.file_name||doc.storage_path||"").match(/\.([a-z0-9]{1,8})$/i)?.[0]||"";
+        return [driver.driver_code,driver.name,label].join("_").replace(/[^a-zA-Z0-9_-]/g,"_")+ext;
+    }
+    function saveDocumentBlob(blob,name){
+        const url=URL.createObjectURL(blob),link=document.createElement("a");
+        link.href=url;link.download=name;document.body.appendChild(link);link.click();link.remove();
+        setTimeout(()=>URL.revokeObjectURL(url),60000);
+    }
+    let driverPdfLibraryPromise;
+    function driverPdfLibrary(){
+        if(window.PDFLib?.PDFDocument)return Promise.resolve(window.PDFLib);
+        if(!driverPdfLibraryPromise)driverPdfLibraryPromise=new Promise((resolve,reject)=>{
+            const script=document.createElement('script');
+            script.src='https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js';
+            const fail=()=>{clearTimeout(timer);script.remove();reject(new Error('PDF library unavailable. Check internet connection and retry.'));};
+            const timer=setTimeout(fail,20000);
+            script.onerror=fail;script.onload=()=>{clearTimeout(timer);if(window.PDFLib?.PDFDocument)resolve(window.PDFLib);else fail();};
+            document.head.appendChild(script);
+        }).catch(e=>{driverPdfLibraryPromise=null;throw e;});
+        return driverPdfLibraryPromise;
+    }
+    const pdfFileName=(driver,label)=>[driver.driver_code,driver.name,label].join('_').replace(/[^a-zA-Z0-9_-]/g,'_')+'.pdf';
+    async function isPdfBlob(blob){return new TextDecoder().decode(await blob.slice(0,1024).arrayBuffer()).includes('%PDF-');}
+    async function appendDriverPdf(target,blob){
+        const bytes=await blob.arrayBuffer();
+        if(await isPdfBlob(blob)){
+            const lib=await driverPdfLibrary(),source=await lib.PDFDocument.load(bytes);
+            for(const page of await target.copyPages(source,source.getPageIndices()))target.addPage(page);
+            return;
+        }
+        const h=new Uint8Array(bytes);let image;
+        if(h[0]===255&&h[1]===216)image=await target.embedJpg(bytes);
+        else if(h[0]===137&&h[1]===80&&h[2]===78&&h[3]===71)image=await target.embedPng(bytes);
+        else{
+            const url=URL.createObjectURL(blob);
+            try{
+                const img=new Image();img.src=url;await img.decode();
+                const canvas=document.createElement('canvas');canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;
+                canvas.getContext('2d').drawImage(img,0,0);
+                const png=await new Promise((resolve,reject)=>canvas.toBlob(v=>v?resolve(v):reject(new Error('Image conversion failed')),'image/png'));
+                image=await target.embedPng(await png.arrayBuffer());
+            }finally{URL.revokeObjectURL(url);}
+        }
+        const landscape=image.width>image.height,w=landscape?841.89:595.28,hp=landscape?595.28:841.89;
+        const page=target.addPage([w,hp]),scale=Math.min((w-36)/image.width,(hp-36)/image.height),iw=image.width*scale,ih=image.height*scale;
+        page.drawImage(image,{x:(w-iw)/2,y:(hp-ih)/2,width:iw,height:ih});
+    }
+    async function downloadDocument(driver,doc,label,button,existingBlob){
+        if(button.disabled)return;button.disabled=true;const old=button.textContent;button.textContent='Preparing…';
+        try{
+            const blob=existingBlob||await documentBlob(doc);
+            if(await isPdfBlob(blob))saveDocumentBlob(new Blob([blob],{type:'application/pdf'}),pdfFileName(driver,label));
+            else{const lib=await driverPdfLibrary(),pdf=await lib.PDFDocument.create();await appendDriverPdf(pdf,blob);saveDocumentBlob(new Blob([await pdf.save()],{type:'application/pdf'}),pdfFileName(driver,label));}
+        }catch(e){alert('PDF download failed: '+(e.message||e));}
+        finally{button.disabled=false;button.textContent=old;}
+    }
+    async function downloadAllDriverDocuments(driver,entries,button){
+        if(button.disabled)return;button.disabled=true;const old=button.textContent;
+        try{
+            const lib=await driverPdfLibrary(),pdf=await lib.PDFDocument.create();
+            for(let i=0;i<entries.length;i++){
+                const [doc,label]=entries[i];button.textContent=`Preparing ${i+1}/${entries.length}…`;
+                try{await appendDriverPdf(pdf,await documentBlob(doc));}catch(e){throw new Error(label+': '+(e.message||e));}
+            }
+            saveDocumentBlob(new Blob([await pdf.save()],{type:'application/pdf'}),pdfFileName(driver,'ALL_DOCUMENTS'));
+        }catch(e){alert('Combined PDF failed: '+(e.message||e));}
+        finally{button.disabled=false;button.textContent=old;}
+    }
+    async function openDocumentPreview(driver,doc,label){
+        closeDocumentPreview();const generation=previewGeneration;
+        const dialog=document.createElement("dialog");dialog.id="driverDocumentPreview";
+        dialog.style.cssText="position:fixed;inset:0;margin:auto;width:min(94vw,1000px);height:min(90vh,850px);max-width:96vw;max-height:94vh;padding:0;border:0;border-radius:12px;background:white;color:#1e293b;box-shadow:0 20px 80px #0008;";
+        dialog.innerHTML=`<div style="display:flex;flex-direction:column;height:100%"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px;background:#0f172a;color:white"><strong style="flex:1">${esc(driver.name)} · ${esc(label)}</strong><button type="button" data-action="minus" hidden>−</button><button type="button" data-action="plus" hidden>+</button><button type="button" data-action="download">Download PDF</button><button type="button" data-action="print" hidden>Print</button><button type="button" data-action="close" aria-label="Close preview">✕</button></div><div data-body style="flex:1;min-height:0;overflow:auto;background:#e2e8f0;text-align:center;padding:8px">Loading document…</div></div>`;
+        document.body.appendChild(dialog);dialog.showModal();
+        const btn=k=>dialog.querySelector(`[data-action="${k}"]`),body=dialog.querySelector('[data-body]');
+        btn('close').onclick=closeDocumentPreview;
+        dialog.addEventListener('cancel',e=>{e.preventDefault();closeDocumentPreview();});
+        btn('download').onclick=()=>downloadDocument(driver,doc,label,btn('download'));
+        try{
+            const blob=await documentBlob(doc);if(generation!==previewGeneration)return;
+            const head=new Uint8Array(await blob.slice(0,16).arrayBuffer());if(generation!==previewGeneration)return;
+            const pdf=String.fromCharCode(...head.slice(0,5))==='%PDF-';
+            const mime=pdf?'application/pdf':head[0]===255&&head[1]===216?'image/jpeg':head[0]===137&&head[1]===80?'image/png':String.fromCharCode(...head.slice(0,3))==='GIF'?'image/gif':String.fromCharCode(...head.slice(8,12))==='WEBP'?'image/webp':'';
+            if(!mime){body.textContent='Preview unavailable for this file type. Use Download.';return;}
+            previewUrl=URL.createObjectURL(new Blob([blob],{type:mime}));body.textContent='';
+            if(pdf){const frame=document.createElement('iframe');frame.title=label;frame.style.cssText='width:100%;height:100%;border:0';frame.src=previewUrl;body.appendChild(frame);}
+            else{const img=document.createElement('img');img.src=previewUrl;img.alt=label;img.style.cssText='width:100%;max-width:100%;height:auto;display:block;margin:auto;object-fit:contain';body.appendChild(img);let zoom=100;
+                for(const [key,delta] of [['minus',-25],['plus',25]]){btn(key).hidden=false;btn(key).onclick=()=>{zoom=Math.max(25,Math.min(300,zoom+delta));img.style.width=zoom+'%';img.style.maxWidth='none';};}
+                btn('print').hidden=false;btn('print').onclick=()=>{const frame=document.createElement('iframe');frame.style.cssText='position:fixed;width:1px;height:1px;opacity:0';dialog.appendChild(frame);const page=frame.contentDocument;const picture=page.createElement('img');picture.style.cssText='max-width:100%;max-height:95vh;object-fit:contain';picture.onload=()=>{frame.contentWindow.focus();frame.contentWindow.print();};picture.src=previewUrl;page.body.appendChild(picture);};
+            }
+            btn('download').onclick=()=>downloadDocument(driver,doc,label,btn('download'),blob);
+        }catch(e){if(generation===previewGeneration)body.textContent='Document could not be loaded: '+(e.message||e);}
+    }
+    function profileDocumentActions(el,driver,doc,label){
+        if(!el)return;el.textContent='';if(!doc?.storage_path){el.textContent='Not uploaded';return;}
+        for(const action of ['View','Download']){const button=document.createElement('button');button.type='button';button.className='px-2 py-1 rounded border border-slate-200 ml-1 text-[10px] font-bold '+(action==='View'?'text-blue-700 bg-blue-50':'text-emerald-700 bg-emerald-50');button.textContent=action==='Download'?'Download PDF':action;button.onclick=()=>action==='View'?openDocumentPreview(driver,doc,label):downloadDocument(driver,doc,label,button);el.appendChild(button);}
     }
 
     async function openProfile(id){
         const d=findDriverById(id);if(!d)return;
+        closeDocumentPreview();const generation=++profileGeneration;
         const m=getProfileMeta(id),a=getActiveAssignmentForDriver(id),initial=(d.name||"D").trim().charAt(0).toUpperCase();
         const content=$("driverProfileContent"); if(!content)return;
         const savedPassword=loadSavedPassword(id);
@@ -1171,6 +1275,7 @@
             <button type="button" id="profilePhotoBox" class="mx-auto w-24 h-24 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center overflow-hidden border-2 border-blue-100 cursor-zoom-in" title="View larger photo">
                 <span class="text-2xl font-black">${esc(initial)}</span>
             </button>
+            <div id="profilePhotoActions" class="mt-2 text-[10px] text-slate-400">Loading photo…</div>
             <h2 class="mt-2 text-base font-black text-slate-800">${esc(d.name||"-")}</h2>
             <p class="text-[10px] text-slate-500 font-mono">${esc(d.driver_code||"-")} • ${esc(d.phone||"-")}</p>
         </div>
@@ -1182,7 +1287,7 @@
             <div class="bg-slate-50 rounded p-2 col-span-2"><b>Assigned Truck</b><div>${esc(a?getTruckNumber(a.truck_id):"Not Assigned")}</div></div>
         </div>
         <div class="border rounded-lg p-3"><h4 class="font-bold text-slate-700 mb-2">Referral</h4><div class="text-[11px]">${esc(m.referralName||"-")} ${m.referralPhone?`• ${esc(m.referralPhone)}`:""}</div></div>
-        <div class="border rounded-lg p-3 space-y-2"><h4 class="font-bold text-slate-700">Documents</h4>
+        <div class="border rounded-lg p-3 space-y-2"><h4 class="font-bold text-slate-700">Documents</h4><button type="button" id="profileAllDocs" disabled class="w-full rounded bg-emerald-600 text-white py-2 text-xs font-bold disabled:opacity-50">Download All Documents (PDF)</button>
             <div class="flex justify-between items-center"><span>Driving License</span><span id="profileLicenseDoc" class="text-[10px] text-slate-400">Loading...</span></div>
             <div class="flex justify-between items-center"><span>Aadhaar</span><span id="profileAadhaarDoc" class="text-[10px] text-slate-400">Loading...</span></div>
             <div class="flex justify-between items-center"><span>PAN</span><span id="profilePanDoc" class="text-[10px] text-slate-400">Loading...</span></div>
@@ -1198,12 +1303,6 @@
         </div>`;
         $("driverProfileDrawer").classList.remove("hidden");
 
-        const photoBox=$("profilePhotoBox");
-        if(photoBox){
-            photoBox.addEventListener("click",function(){
-                const img=photoBox.querySelector("img"); if(img?.src)openPhotoPreview(img.src,d.name);
-            });
-        }
        const passBtn=$("saveDriverPasswordBtn");
 
 if(passBtn)passBtn.addEventListener("click", async function(){
@@ -1237,18 +1336,25 @@ if(passBtn)passBtn.addEventListener("click", async function(){
 });
         try{
             const docs=await getDriverDocuments(id),byType={};docs.forEach(x=>{if(!byType[x.document_type])byType[x.document_type]=x;});
-            const photo=byType.photo?await getDocumentSignedUrl(byType.photo.storage_path):"";
+            if(generation!==profileGeneration||$("driverProfileContent")!==content)return;
+            profileDocumentActions($("profilePhotoActions"),d,byType.photo,"PHOTO");
+            profileDocumentActions($("profileLicenseDoc"),d,byType.driving_license,"LICENSE");
+            profileDocumentActions($("profileAadhaarDoc"),d,byType.aadhaar,"AADHAAR");
+            profileDocumentActions($("profilePanDoc"),d,byType.pan,"PAN");
+            profileDocumentActions($("profileQrDoc"),d,byType.payment_qr,"PAYMENT_QR");
+            const allButton=$("profileAllDocs");
+            const entries=[['photo','PHOTO'],['driving_license','LICENSE'],['aadhaar','AADHAAR'],['pan','PAN'],['payment_qr','PAYMENT_QR']].map(([type,label])=>[byType[type],label]).filter(([doc])=>doc?.storage_path);
+            if(allButton){allButton.disabled=!entries.length;allButton.onclick=()=>downloadAllDriverDocuments(d,entries,allButton);}
+            const [photo,qr]=await Promise.all([byType.photo?getDocumentSignedUrl(byType.photo.storage_path):"",byType.payment_qr?getDocumentSignedUrl(byType.payment_qr.storage_path):""]);
+            if(generation!==profileGeneration||$("driverProfileContent")!==content)return;
             if(photo && $("profilePhotoBox")){
                 $("profilePhotoBox").innerHTML=`<img src="${esc(photo)}" class="w-full h-full object-cover" alt="${esc(d.name||'Driver')}">`;
-                $("profilePhotoBox").onclick=function(){openPhotoPreview(photo,d.name);};
+                $("profilePhotoBox").onclick=()=>openDocumentPreview(d,byType.photo,"PHOTO");
             }
-            const putLink=async(idEl,doc)=>{const el=$(idEl);if(!el)return;if(!doc){el.textContent="Not uploaded";return;}const url=await getDocumentSignedUrl(doc.storage_path);el.innerHTML=url?`<a href="${esc(url)}" target="_blank" rel="noopener" class="text-blue-600 font-semibold">View / Download</a>`:`Unavailable`;};
-            await putLink("profileLicenseDoc",byType.driving_license);await putLink("profileAadhaarDoc",byType.aadhaar);await putLink("profilePanDoc",byType.pan);
-            const qr=byType.payment_qr?await getDocumentSignedUrl(byType.payment_qr.storage_path):"";
-            $("profileQrDoc").innerHTML=qr?`<img src="${esc(qr)}" class="w-40 h-40 object-contain border rounded-md mx-auto"><a href="${esc(qr)}" target="_blank" rel="noopener" class="block mt-2 text-blue-600 font-semibold text-[10px]">Open QR</a>`:`<span class="text-[10px] text-slate-400">QR not uploaded</span>`;
-        }catch(error){console.error("[EKTA DRIVERS] Profile documents error:",error);}
+            if(qr && $("profileQrDoc")){const img=document.createElement('img');img.src=qr;img.alt='Payment QR';img.className='w-40 h-40 object-contain border rounded-md mx-auto mb-2';$("profileQrDoc").prepend(img);}
+        }catch(error){console.error("[EKTA DRIVERS] Profile documents error:",error);if(generation===profileGeneration)for(const key of ['profilePhotoActions','profileLicenseDoc','profileAadhaarDoc','profilePanDoc','profileQrDoc']){const el=$(key);if(el)el.textContent='Unable to load documents';}}
     }
-    function closeProfile(){$("driverProfileDrawer")?.classList.add("hidden");}
+    function closeProfile(){profileGeneration++;closeDocumentPreview();$("driverProfileDrawer")?.classList.add("hidden");}
 
     function renderDriverTable() {
         const body = $("driverTableBody");
