@@ -585,6 +585,7 @@ function selectSuggest(index){
 function initSuggestions(){
  document.addEventListener('focusin',e=>{const input=e.target.closest?.('input[data-ekta-suggest]');if(input)drawSuggest(input,true);else if(!e.target.closest?.('.ekta-suggestion-list'))closeSuggest();});
  document.addEventListener('input',e=>{const input=e.target.closest?.('input[data-ekta-suggest]');if(input)drawSuggest(input);});
+ document.addEventListener('click',e=>{const input=e.target.closest?.('input[data-ekta-suggest]');if(input&&(!suggestMenu||suggestInput!==input))drawSuggest(input,true);});
  document.addEventListener('keydown',e=>{
   if(e.target!==suggestInput||!suggestMenu)return;
   if(e.key==='Escape'){closeSuggest();return;}
@@ -727,7 +728,7 @@ async function linkTrip(rowId,input){
 }
 function cancelLedgerEdit(){ledgerEditId=null;renderGeneric()}
 function editPartyLabel(p){return [p.party_code||p.code,p.name||p.party_name,p.city||p.location].filter(Boolean).join(' | ')+' ['+p.id+']';}
-function editCategoryCode(){const q=clean($('ledgerEditCategory')?.value).toLowerCase();return q==='billing party advance return'?'BILLING_RETURN_UI':q==='transporter advance return'?'TRANSPORTER_RETURN_UI':categories.find(([v,n])=>v.toLowerCase()===q||n.toLowerCase()===q)?.[0]||'';}
+function editCategoryCode(){const el=$('ledgerEditCategory');if(el?.tagName==='SELECT')return el.value;const q=clean(el?.value).toLowerCase();return q==='billing party advance return'?'BILLING_RETURN_UI':q==='transporter advance return'?'TRANSPORTER_RETURN_UI':categories.find(([v,n])=>v.toLowerCase()===q||n.toLowerCase()===q)?.[0]||'';}
 function editPartyList(c){return state.parties.filter(p=>partyKind(p)===(['BILLING_RECEIPT_UI','BILLING_RETURN_UI'].includes(c)?'BILLING':'TRANSPORTER'));}
 function editFields(c,r){
  const field=(label,id,value,kind)=>`<label style="display:flex;flex-direction:column;gap:3px;font-size:10px">${label}<input id="ledgerEdit${id}" data-ekta-suggest="${kind}" autocomplete="off" class="border rounded p-2 text-xs" value="${esc(value||'')}"></label>`;
@@ -742,9 +743,15 @@ function editFields(c,r){
  return out;
 }
 function changeEditCategory(){const r=state.accountTransactions.find(x=>String(x.id)===ledgerEditId);if(r&&$('ledgerEditFields'))$('ledgerEditFields').innerHTML=editFields(editCategoryCode(),r);}
+function ledgerEditCategoryOptions(r,c){
+ const returnAllowed=r.category==='SUSPENSE'&&r.posting_status==='SUSPENSE'&&num(r.debit)>0&&!num(r.credit);
+ const options=categories.filter(([code])=>!['REVERSAL_REVIEW','PARTY_ADVANCE_RETURN'].includes(code)&&(!['BILLING_RETURN_UI','TRANSPORTER_RETURN_UI'].includes(code)||returnAllowed)&&allowedCustom(code,r));
+ if(!options.some(([code])=>code===c))options.unshift([c,c+' (existing category)']);
+ return options.map(([code,label])=>`<option value="${esc(code)}" ${code===c?'selected':''}>${esc(label)}</option>`).join('');
+}
 function ledgerEditForm(r){
  const c=r.category==='PARTY_BALANCE'&&receiptTypeForRow(r)==='BILLING'?'BILLING_RECEIPT_UI':r.category;
- return `<tr><td colspan="9" style="background:#f8fafc;white-space:normal"><div style="display:flex;gap:9px;flex-wrap:wrap;align-items:end;padding:8px"><label style="font-size:10px">Ledger Category<input id="ledgerEditCategory" data-ekta-suggest="editCategory" autocomplete="off" class="border rounded p-2 text-xs" style="display:block;min-width:220px" value="${esc(categories.find(x=>x[0]===c)?.[1]||c)}" onchange="EktaAccounts.changeEditCategory()"></label><div id="ledgerEditFields" style="display:flex;gap:9px;flex-wrap:wrap">${editFields(c,r)}</div><label style="font-size:10px">Remark<input id="ledgerEditRemark" class="border rounded p-2 text-xs" style="display:block;min-width:200px" value="${esc(clean(r.user_remark).replace(/^PERSON: [^;]+;\s*/i,''))}"></label><button type="button" class="btn primary" onclick="EktaAccounts.saveLedgerEdit('${esc(r.id)}')">Save Correction</button><button type="button" class="btn" onclick="EktaAccounts.cancelLedgerEdit()">Cancel</button></div><div style="font-size:10px;padding:8px">Bank amount, date and reference are locked. Select exact master record. Person payments must retain actual accounting details.</div></td></tr>`;
+ return `<tr><td colspan="9" style="background:#f8fafc;white-space:normal"><div style="display:flex;gap:9px;flex-wrap:wrap;align-items:end;padding:8px"><label style="font-size:10px">Ledger Category<select id="ledgerEditCategory" class="border rounded p-2 text-xs" style="display:block;min-width:220px;max-width:340px;background:white;color:#334155;cursor:pointer" onchange="EktaAccounts.changeEditCategory()">${ledgerEditCategoryOptions(r,c)}</select></label><div id="ledgerEditFields" style="display:flex;gap:9px;flex-wrap:wrap">${editFields(c,r)}</div><label style="font-size:10px">Remark<input id="ledgerEditRemark" class="border rounded p-2 text-xs" style="display:block;min-width:200px" value="${esc(clean(r.user_remark).replace(/^PERSON: [^;]+;\s*/i,''))}"></label><button type="button" class="btn primary" onclick="EktaAccounts.saveLedgerEdit('${esc(r.id)}')">Save Correction</button><button type="button" class="btn" onclick="EktaAccounts.cancelLedgerEdit()">Cancel</button></div><div style="font-size:10px;padding:8px">Bank amount, date and reference are locked. Select exact master record. Person payments must retain actual accounting details.</div></td></tr>`;
 }
 function refreshReturnParty(){
  const code=clean($('ledgerEditReturnCode')?.value), select=$('ledgerEditReturnParty');if(!select)return;
