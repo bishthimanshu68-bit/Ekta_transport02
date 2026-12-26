@@ -17,7 +17,7 @@
  const chargeParty=t=>!t._historical&&parties.some(p=>String(p.id)===String(t.party_id)&&['transporter','transporters'].includes(String(p.party_type||'').toLowerCase().replace(/[^a-z]/g,'')));
  const rowKey=(id)=>id+":"+receiptCategory;
  const hasSaved=(t)=>{const w=t.transporter_working||{};const keys=receiptCategory==='PARTY_ADVANCE'?['advance_payable','commission','tripal_extra','driver_advance','advance_tds','advance_other_deduction','advance_remarks']:['loading_detention','unloading_detention','unloading_charge','balance_tds','late_charge','damage','enam','balance_other_deduction','balance_remarks',...chargeKeys.flatMap(k=>['charge_'+k,'charge_'+k+'_remark'])];const filled=v=>v!=null&&String(v).trim()!=='';return keys.some(k=>filled(w[k]))||(receiptCategory==='PARTY_ADVANCE'&&!Object.prototype.hasOwnProperty.call(w,'advance_payable')&&filled(w.balance));};
- let returns=[],parties=[],trips=[],trucks=[],receipts=[],q='',ledgerParty='',loaded=false,receiptCategory='PARTY_ADVANCE';
+ let returns=[],parties=[],trips=[],trucks=[],receipts=[],q='',ledgerParty='',loaded=false,receiptCategory=new URLSearchParams(location.search).get('work')==='balance'?'PARTY_BALANCE':'PARTY_ADVANCE';
  const daily=new URLSearchParams(location.search).get('daily')==='1';
  const runningDate=t=>{const stamp=note(t.notes,'TIMER_RUNNING_AT');if(stamp&&Number.isFinite(Date.parse(stamp)))return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(stamp));return date(t.lr_date||t.start_date);};
  const dailyDone=t=>t.transporter_working?._daily_advance_done===true;
@@ -50,6 +50,28 @@
   $('ledgerStatus').textContent='Total Returned: '+money(returned)+' · '+(historyCategory==='PARTY_ADVANCE'?'Advance':'Balance')+' Payment History · '+visible.length+' entries';
   $('ledgerRows').innerHTML=visible.map(r=>{const details=['Reference: '+(r.reference_number||'—'),'Remark: '+(r.user_remark||'—'),'Trips: '+allocations(r).length].join(' | ');return `<tr title="${esc(details)}">`+[date(r.transaction_date),r.bank_account_name||r.bank_name||'—',money(r.credit),money(allocated(r)),money(Number(r.credit)-allocated(r))].map(v=>'<td>'+esc(v)+'</td>').join('')+`<td><button class="allocate" data-receipt="${esc(r.id)}">Allocate / Edit</button></td></tr>`;}).join('')||'<tr><td colspan="6">No receipts found for this category.</td></tr>';
  }
+
+ // Freeze the contiguous Vehicle-to-To block; preceding party columns scroll away.
+ let freezeObserver;
+ function freezeTripColumns(){
+  const head=$('workHeaders'), body=$('rows');
+  if(!head||!body)return;
+  freezeObserver?.disconnect();
+  const headers=Array.from(head.cells), start=headers.findIndex(h=>h.textContent==='Vehicle'), end=headers.findIndex(h=>h.textContent==='To');
+  if(start<0||end<start)return;
+  const pinned=headers.slice(start,end+1);
+  const groups=pinned.map((h,i)=>[h,...Array.from(body.rows).filter(r=>r.dataset.trip).map(r=>r.cells[start+i]).filter(Boolean)]);
+  groups.forEach((cells,i)=>cells.forEach((cell,j)=>{
+   cell.style.position='sticky'; cell.style.zIndex=j===0?'6':'2';
+   cell.style.boxShadow=i===groups.length-1?'3px 0 4px #203d6030':'none';
+   if(j>0 && ['From','To','Trip'].includes(pinned[i].textContent)){
+    cell.style.maxWidth='145px';cell.style.overflow='hidden';cell.style.textOverflow='ellipsis';cell.title=cell.textContent.trim();
+   }
+  }));
+  const sync=()=>{let left=0;groups.forEach(cells=>{const offset=left+'px';cells.forEach(cell=>{if(cell.style.left!==offset)cell.style.left=offset;});left+=cells[0].getBoundingClientRect().width;});};
+  sync();
+  if(typeof ResizeObserver!=='undefined'){freezeObserver=new ResizeObserver(sync);pinned.forEach(h=>freezeObserver.observe(h));}
+ }
  function render(){
   if(!loaded)return;
   if(!daily)renderLedger();
@@ -66,10 +88,10 @@
   const truckById=new Map(trucks.map(t=>[String(t.id),t]));
   const scope=searchTrips(), filtered=scope.filter(matchesWork);
   for(const key of ['all','received','pending']) $('filter-'+key).setAttribute('aria-pressed',String(workFilter===key));
-  // Display trips by Program Date: oldest first, newest last.
-  // Missing program dates go last; stable tie-breakers keep the order predictable.
+  // Display trips by Loading Date: oldest first, newest last in all working modes.
+  // Missing loading dates go last; stable tie-breakers keep the order predictable.
   filtered.sort((a,b)=>{
-   const da=String((daily?a.loading_date:a.program_date)||'').slice(0,10),db=String((daily?b.loading_date:b.program_date)||'').slice(0,10);
+   const da=String(a.loading_date||'').slice(0,10),db=String(b.loading_date||'').slice(0,10);
    if(!da&&db)return 1;
    if(da&&!db)return -1;
    return da.localeCompare(db)||String(a.trip_number||'').localeCompare(String(b.trip_number||''));
@@ -80,7 +102,7 @@
   $('workingTitle').textContent=daily?'Daily Advance Working':advance?'Advance Working Page':'Balance Working Page';
    if(daily){const done=scope.filter(dailyDone).length;$('dailySummary').textContent=`Trips: ${scope.length} · Transporters: ${new Set(scope.map(t=>t.party_id)).size} · Done: ${done} · Pending: ${scope.length-done}`;}
    const showCharges=parties.some(p=>['transporter','transporters'].includes(String(p.party_type||'').toLowerCase().replace(/[^a-z]/g,'')));
-   if(showCharges)base.push(...chargeLabels.flatMap(l=>[l,l+' Remark']));
+   if(showCharges)base.push(...chargeLabels);
   $('workHeaders').innerHTML=[...base,...extra,'Action'].map(h=>'<th>'+esc(h)+'</th>').join('');
   const sum=rs=>rs.reduce((v,r)=>v+Number(r.credit||0),0);
   const input=(key,value)=>`<input class="work-input" type="number" min="0" step="0.01" data-field="${key}" value="${esc(value??'')}" aria-label="${key}">`;
@@ -92,7 +114,12 @@
    const cells=[i+1,p.party_code,p.name,p.city,truck?.truck_number,t.trip_number,...(daily?[]:[date(t.program_date)]),date(t.loading_date),t.loading_point||t.from_location,t.destination||t.to_location,freight===null?'Rate pending':money(freight)].map(v=>'<td>'+esc(v??'—')+'</td>');
    cells[4]=`<td><button type="button" class="quick-vehicle">${esc(truck?.truck_number??'—')}</button></td>`;
    const add=v=>cells.push('<td>'+v+'</td>');
-    if(showCharges)for(const k of chargeKeys){const key='charge_'+k;if(chargeParty(t)&&!advance){add(input(key,w[key]));add(remarks(key+'_remark',w[key+'_remark']));}else{add(esc(chargeParty(t)?money(w[key]):'—'));add(esc(chargeParty(t)?w[key+'_remark']||'—':'—'));}}
+    if(showCharges)for(const k of chargeKeys){
+     const key='charge_'+k,label=chargeLabels[chargeKeys.indexOf(k)],remark=String(w[key+'_remark']??''),editable=chargeParty(t)&&!advance;
+     if(!chargeParty(t)){add('—');continue;}
+     const hint=label+' Remark: '+(remark.trim()||'No remark');
+     add(`<span class="charge-remark-wrap" data-charge="${key}" title="${esc(hint)}" style="display:inline-flex;align-items:center;gap:4px">${editable?input(key,w[key]):`<button type="button" class="charge-remark-open" style="background:none;border:0;padding:0;color:inherit;font:inherit;cursor:pointer">${esc(money(w[key]))}</button>`}${editable||remark.trim()?`<button type="button" class="charge-remark-open" aria-label="${esc(hint)}" style="background:none;border:0;padding:2px;color:#2458a6;cursor:pointer;font-size:13px">&#128172;</button>`:''}${editable?`<span style="display:none">${remarks(key+'_remark',remark)}</span>`:''}</span>`);
+    }
    const calc=(key)=>add(`<b data-calc="${key}" data-state="${calcState(key,c[key])}">${esc(displayCalc(key,c[key]))}</b>`);
    const payment=()=>{add(linked.length?`<button type="button" class="payment-details" data-category="${esc(receiptCategory)}" style="background:none;color:#2458a6;padding:0;border:0;font:inherit;font-weight:700;text-decoration:underline;cursor:pointer" title="View allocated payment details">${esc(money(sum(linked)))}</button>`:'Not linked');add(esc([...new Set(linked.map(r=>r.bank_account_name||r.bank_name).filter(Boolean))].join(', ')||'—'));add(esc([...new Set(linked.map(r=>date(r.transaction_date)))].join(', ')||'—'));};
    if(advance){add(input('advance_payable',c.payable));['commission','tripal_extra','driver_advance'].forEach(k=>add(input(k,w[k])));add(esc(w.diesel_litres??'—'));add(esc(w.diesel_amount==null?'—':money(w.diesel_amount)));['advance_tds','advance_other_deduction'].forEach(k=>add(input(k,w[k])));payment();calc('adjusted');calc('pendingAdvance');add(remarks('advance_remarks',w.advance_remarks));}
@@ -101,6 +128,7 @@
    return `<tr data-trip="${esc(t.id)}">${cells.join('')}</tr>`;
   }).join('')||`<tr><td colspan="${base.length+extra.length+1}">No trips found.</td></tr>`;
   for(const row of $('rows').querySelectorAll('tr[data-trip]')) paint(row);
+  freezeTripColumns();
   $('freightTotal').textContent=money(scope.reduce((s,t)=>note(t.notes,'FREIGHT_ENTERED_AT_PROGRAM')==='NO'?s:s+(amount(t.freight_amount??t.revenue)||0),0));
   $('pendingAdvanceTotal').textContent=money(scope.reduce((s,t)=>s+received(t,receiptCategory),0));
   $('pendingBalanceTotal').textContent=money(scope.reduce((s,t)=>s+Math.max(0,pendingFor(t)??0),0)); $('pendingLabel').textContent=advance?'Live Pending Advance':'Live Pending Balance';
@@ -141,6 +169,22 @@
  $('rows').addEventListener('focusout',e=>{const row=e.target.closest('tr[data-trip]');if(row&&drafts.has(row.dataset.trip))schedule(row.dataset.trip,0);});
  $('rows').addEventListener('click',e=>{const btn=e.target.closest('.save-work');if(!btn)return;const row=btn.closest('tr'),id=row.dataset.trip;if(states.get(id)?.startsWith('Not saved')){persist(id);return;}if(unlocked.has(rowKey(id))){if(drafts.has(id))schedule(id,0);unlocked.delete(rowKey(id));}else unlocked.add(rowKey(id));paint(row);if(unlocked.has(rowKey(id)))row.querySelector('[data-field]')?.focus();});
 
+ // Charge remarks: compact display, same underlying working fields and save path.
+ $('rows').addEventListener('click',e=>{
+  const wrap=e.target.closest('.charge-remark-wrap');if(!wrap)return;
+  if(!e.target.closest('.charge-remark-open')&&!(e.target.matches('input')&&e.target.readOnly))return;
+  const row=wrap.closest('tr[data-trip]'),t=trips.find(x=>String(x.id)===row?.dataset.trip);if(!t)return;
+  const key=wrap.dataset.charge+'_remark',field=wrap.querySelector('[data-field="'+key+'"]'),w={...t.transporter_working,...drafts.get(String(t.id))};
+  const label=chargeLabels[chargeKeys.indexOf(wrap.dataset.charge.slice(7))]+' Remark';
+  const dlg=document.createElement('dialog');dlg.style.cssText='width:min(420px,90vw);border:1px solid #cbd5e1;border-radius:12px;padding:20px;color:#18263d';
+  const editable=!!field&&!field.readOnly;
+  dlg.innerHTML=`<h3 style="margin:0 0 12px">${esc(label)}</h3><textarea aria-label="${esc(label)}" style="width:100%;box-sizing:border-box;min-height:90px;white-space:pre-wrap" ${editable?'':'readonly'}></textarea><div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px"><button type="button" data-close>Close</button>${editable?'<button type="button" data-apply>Apply</button>':''}</div>`;
+  const area=dlg.querySelector('textarea');area.value=field?field.value:String(w[key]??'');if(!editable&&!area.value)area.placeholder='No remark';
+  dlg.querySelector('[data-close]').onclick=()=>dlg.close();
+  if(editable)dlg.querySelector('[data-apply]').onclick=()=>{if(field.isConnected&&!field.readOnly){field.value=area.value;field.dispatchEvent(new Event('input',{bubbles:true}));}dlg.close();};
+  dlg.addEventListener('close',()=>dlg.remove(),{once:true});document.body.appendChild(dlg);dlg.showModal();
+ });
+ $('rows').addEventListener('input',e=>{const wrap=e.target.closest('.charge-remark-wrap');if(!wrap||!e.target.dataset.field?.endsWith('_remark'))return;const hint=chargeLabels[chargeKeys.indexOf(wrap.dataset.charge.slice(7))]+' Remark: '+(e.target.value.trim()||'No remark');wrap.title=hint;wrap.querySelector('.charge-remark-open')?.setAttribute('aria-label',hint);});
  let quickRow=null, quickEditing=false;
  const quickLabels={advance_payable:'Advance Payable',commission:'Commission',tripal_extra:'Tripal Extra',driver_advance:'Driver Advance',advance_tds:'TDS',advance_other_deduction:'Other Deduction',advance_remarks:'Remarks',loading_detention:'Loading Detention',unloading_detention:'Unloading Detention',unloading_charge:'Unloading Charge',balance_tds:'TDS',late_charge:'Late Charge',damage:'Damage',enam:'Enam',balance_other_deduction:'Other Deduction',balance_remarks:'Remarks'};
  for(let i=0;i<chargeKeys.length;i++){quickLabels['charge_'+chargeKeys[i]]=chargeLabels[i];quickLabels['charge_'+chargeKeys[i]+'_remark']=chargeLabels[i]+' Remark';}
@@ -152,7 +196,7 @@
  $('quickClose').onclick=()=>{$('quickDialog').close();};
  $('quickDialog').addEventListener('close',()=>{if(quickRow&&drafts.has(quickRow.dataset.trip))schedule(quickRow.dataset.trip,0);quickRow=null;});
  $('quickDialog').addEventListener('keydown',e=>{if(e.key!=='Tab'&&e.key!=='Enter')return;const dialog=$('quickDialog');if(!dialog.open)return;const fields=[...$('quickFields').querySelectorAll('input:not([readonly]):not(:disabled)')];const buttons=[$('quickSave'),$('quickEdit'),$('quickClose')].filter(el=>!el.disabled);const order=[...fields,...buttons];if(!order.length)return;if(e.key==='Enter'&&e.target.tagName==='BUTTON')return;e.preventDefault();const i=order.indexOf(document.activeElement);const step=e.shiftKey?-1:1;const next=i<0?(step<0?order.length-1:0):(i+step+order.length)%order.length;order[next].focus();});
- $('rows').addEventListener('keydown',e=>{if(e.key!=='Enter'||!e.target.dataset.field)return;e.preventDefault();const fields=[...$('rows').querySelectorAll('input[data-field]:not([readonly])')],i=fields.indexOf(e.target);fields[i+1]?.focus();});
+ $('rows').addEventListener('keydown',e=>{if(e.key!=='Enter'||!e.target.dataset.field)return;e.preventDefault();const fields=[...$('rows').querySelectorAll('input[data-field]:not([readonly])')].filter(el=>el.getClientRects().length),i=fields.indexOf(e.target);fields[i+1]?.focus();});
  window.addEventListener('beforeunload',e=>{if(drafts.size||busy.size||invalid.size){e.preventDefault();e.returnValue='';}});
  let activeReceipt=null, allocationDraft=new Map(), savingAllocation=false, openingDraft=0;
  function openingInfo(r){const p=parties.find(p=>String(p.id)===String(r.party_id));const net=cents(p?.opening_debit||0)-cents(p?.opening_credit||0);const other=receipts.filter(x=>String(x.party_id)===String(r.party_id)&&String(x.id)!==String(r.id)).reduce((a,x)=>a+cents(x.opening_balance_allocation||0),0);return {p,net,other,cap:p?.opening_balance_date&&r.transaction_date>=p.opening_balance_date?Math.max(0,net-other):0};}
