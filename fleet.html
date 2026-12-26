@@ -980,7 +980,7 @@
         <button type="button" onclick="window.EktaFleet.downloadCurrentDocument()" class="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">
           <i class="fa-solid fa-download mr-1.5"></i>Download
         </button>
-        <button type="button" onclick="window.EktaFleet.shareCurrentDocument()" class="fleet-wa"><i class="fa-brands fa-whatsapp"></i> WhatsApp Share</button>
+        <button type="button" onclick="window.EktaFleet.shareCurrentDocument()" class="fleet-wa"><i class="fa-solid fa-share-nodes"></i> Share PDF</button>
         <button type="button" onclick="window.EktaFleet.removeDocument()" class="px-3 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold">
           <i class="fa-solid fa-trash-can mr-1.5"></i>Remove
         </button>
@@ -2890,7 +2890,7 @@ async function deleteTruck(id) {
                         </button>
                         <button type="button" onclick="window.EktaFleet.downloadDocument('${escapeAttr(truck.id)}','${doc.key}')"
                             class="fleet-doc-icon fleet-doc-download" title="Download"><i class="fa-solid fa-download"></i></button>
-                        <button type="button" onclick="window.EktaFleet.shareDocument('${escapeAttr(truck.id)}','${doc.key}')" class="fleet-wa" title="Share document on WhatsApp"><i class="fa-brands fa-whatsapp"></i></button>
+                        <button type="button" onclick="window.EktaFleet.shareDocument('${escapeAttr(truck.id)}','${doc.key}')" class="fleet-wa" title="Share PDF"><i class="fa-solid fa-share-nodes"></i></button>
                         <button type="button" onclick="window.EktaFleet.removeDocument('${escapeAttr(truck.id)}','${doc.key}')"
                             class="fleet-doc-icon fleet-doc-remove" title="Remove"><i class="fa-solid fa-trash-can"></i></button>
                     </div>` : `
@@ -2924,6 +2924,7 @@ async function deleteTruck(id) {
                 <td class="py-2 px-3 text-center font-mono font-bold text-slate-400">${index + 1}</td>
                 <td class="py-2 px-3 bg-white whitespace-nowrap">
                     <span class="fleet-truck-pill"><i class="fa-solid fa-truck text-amber-500 text-[9px]"></i>${escapeHTML(truck.truckNo)}</span>
+                    ${DOC_TYPES.some(d => truck.docs?.[d.key]?.file) ? `<div style="margin-top:7px"><button type="button" class="fleet-wa" style="font-size:10px;padding:5px 7px" onclick="window.EktaFleet.shareAllDocuments('${escapeAttr(truck.id)}')"><i class="fa-solid fa-share-nodes"></i> Share All Documents</button></div>` : ""}
                 </td>
                 ${cells}`;
             body.appendChild(row);
@@ -3535,11 +3536,71 @@ function updateExpiryBadgeUI(
     }
 
     function shareCurrentDocument(){ if(currentDocument) shareDocument(currentDocument.truckId,currentDocument.docKey); }
-    async function shareDocument(truckId,docKey){
-        const truck=findTruckById(truckId); if(!truck)return;
-        // Open synchronously from the click to avoid popup blockers.
-        window.open("https://web.whatsapp.com/","_blank","noopener");
-        await downloadDocument(truckId,docKey);
+    let fleetShareBusy = false, fleetPdfLibraryPromise;
+    function fleetPdfLibrary(){
+        if(window.PDFLib?.PDFDocument) return Promise.resolve(window.PDFLib);
+        if(!fleetPdfLibraryPromise) fleetPdfLibraryPromise = new Promise((resolve,reject)=>{
+            const script=document.createElement("script");
+            script.src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js";
+            script.onload=()=>window.PDFLib?.PDFDocument?resolve(window.PDFLib):reject(new Error("PDF library unavailable"));
+            script.onerror=()=>reject(new Error("Could not load PDF library"));
+            document.head.appendChild(script);
+        }).catch(e=>{fleetPdfLibraryPromise=null;throw e;});
+        return fleetPdfLibraryPromise;
+    }
+    async function fleetAppendDocument(pdf,blob,lib){
+        const bytes=new Uint8Array(await blob.arrayBuffer());
+        if(new TextDecoder().decode(bytes.slice(0,5))==="%PDF-"){
+            const original=await lib.PDFDocument.load(bytes);
+            for(const page of await pdf.copyPages(original,original.getPageIndices())) pdf.addPage(page);
+            return;
+        }
+        let image;
+        if(bytes[0]===255&&bytes[1]===216) image=await pdf.embedJpg(bytes);
+        else if(bytes[0]===137&&bytes[1]===80) image=await pdf.embedPng(bytes);
+        else {
+            const bitmap=await createImageBitmap(blob);
+            try{const canvas=document.createElement("canvas");canvas.width=bitmap.width;canvas.height=bitmap.height;canvas.getContext("2d").drawImage(bitmap,0,0);const png=await new Promise(resolve=>canvas.toBlob(resolve,"image/png"));if(!png)throw new Error("Image conversion failed");image=await pdf.embedPng(await png.arrayBuffer());}finally{bitmap.close();}
+        }
+        const scale=Math.min(1,842/Math.max(image.width,image.height));
+        const w=image.width*scale,h=image.height*scale;
+        pdf.addPage([w,h]).drawImage(image,{x:0,y:0,width:w,height:h});
+    }
+    function fleetShareDialog(file){
+        document.getElementById("fleetShareReady")?.remove();
+        const panel=document.createElement("div");panel.id="fleetShareReady";
+        panel.style.cssText="position:fixed;inset:0;z-index:10100;background:#0f172a99;display:flex;align-items:center;justify-content:center;padding:16px";
+        const box=document.createElement("div");box.style.cssText="background:white;color:#172f49;padding:22px;border-radius:12px;max-width:420px;width:100%;box-shadow:0 10px 40px #0004";
+        const title=document.createElement("strong");title.textContent=file.name;box.append(title);
+        const note=document.createElement("p");note.style.cssText="margin:12px 0;font-size:12px";note.textContent="PDF ready. Share the file, or download and attach it manually.";box.append(note);
+        const add=(label,fn)=>{const b=document.createElement("button");b.type="button";b.className="fleet-wa";b.style.margin="4px";b.textContent=label;b.onclick=fn;box.append(b);return b;};
+        const download=()=>{const url=URL.createObjectURL(file);const a=document.createElement("a");a.href=url;a.download=file.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);};
+        let supported=false;try{supported=!!navigator.canShare?.({files:[file]})&&!!navigator.share;}catch(e){}
+        if(supported)add("Share PDF",async()=>{try{await navigator.share({files:[file],title:file.name});panel.remove();}catch(e){if(e.name!=="AbortError")note.textContent="Sharing unavailable. Please download and attach the PDF.";}});
+        else add("Download + WhatsApp",()=>{window.open("https://web.whatsapp.com/","_blank","noopener");download();note.textContent="Attach the downloaded PDF in WhatsApp manually.";});
+        add("Download PDF",download);add("Close",()=>panel.remove());panel.append(box);document.body.append(panel);
+    }
+    async function shareDocument(truckId,docKey){return fleetPrepareShare(truckId,[docKey]);}
+    async function shareAllDocuments(truckId){return fleetPrepareShare(truckId,null);}
+    async function fleetPrepareShare(truckId,keys){
+        const truck=findTruckById(truckId);if(!truck||fleetShareBusy)return;
+        fleetShareBusy=true;
+        const trigger=document.activeElement,old=trigger?.innerHTML;
+        if(trigger?.tagName==="BUTTON"){trigger.disabled=true;trigger.textContent="Preparing PDF…";}
+        try{
+            const types=keys||DOC_TYPES.filter(d=>truck.docs?.[d.key]?.file).map(d=>d.key);
+            if(!types.length)throw new Error("No uploaded documents");
+            const lib=await fleetPdfLibrary(),pdf=await lib.PDFDocument.create();
+            let singleBlob;
+            for(const key of types){
+                try{const record=await getLatestDocumentRecord(truck.id,key);const signed=await getDocumentSignedUrl(record);const response=await fetch(signed.url);if(!response.ok)throw new Error("Download failed");const blob=await response.blob();
+                    if(keys&&await blob.slice(0,5).text()==="%PDF-")singleBlob=blob;
+                    else await fleetAppendDocument(pdf,blob,lib);
+                }catch(e){throw new Error((DOC_TYPES.find(d=>d.key===key)?.label||key)+": "+e.message);}
+            }
+            const name=String(truck.truckNo).replace(/[^A-Za-z0-9-]/g,"")+"_"+(keys?keys[0]:"All_Documents")+".pdf";
+            const file=new File([singleBlob||await pdf.save()],name,{type:"application/pdf"});fleetShareDialog(file);
+        }catch(e){alert("PDF not prepared: "+e.message);}finally{fleetShareBusy=false;if(trigger?.tagName==="BUTTON"){trigger.disabled=false;trigger.innerHTML=old;}}
     }
     function replaceDocument() {
         if (!currentDocument) return;
@@ -7238,7 +7299,7 @@ async function downloadDocument(truckId, docKey) {
         downloadCurrentDocument,
 
         downloadDocument,
-        renderAlerts, clearAlertFilters, shareDocument, shareCurrentDocument,
+        renderAlerts, clearAlertFilters, shareDocument, shareCurrentDocument, shareAllDocuments,
 
         openTruckDocument,
 
