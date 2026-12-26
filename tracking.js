@@ -620,6 +620,7 @@ async function loadAll(){
   // Commit a consistent snapshot only after all required reads have succeeded.
   trucks=nextTrucks;drivers=core[1].data||[];assignments=core[2].data||[];
   parties=core[3].data||[];trips=allTrips;etFixedDays=fixedDays;
+  etFleetReminder.refreshStatus();
   locations=opt[0];gpsLocations=opt[1];ewayBills=opt[2];driverRequests=opt[3];programRequests=opt[4];
   await mergeTrueLatestGpsRows(loadSequence);
   if(loadSequence!==etLoadSequence||!isCurrent())return;
@@ -812,25 +813,76 @@ function driverRequestCard(req){
     </div>
     <button type="button"
       style="border:0;border-radius:8px;background:#09995f;color:#fff;padding:8px 10px;font-weight:900;cursor:pointer;white-space:nowrap"
-      onclick="window.EktaTracking.approveDriverRequest('${esc(req.id)}',this)">✓ APPROVE</button>
+      onclick="window.EktaTracking.approveDriverRequest('${esc(req.id)}',this)">${req.odometer_reading_id?"📷 REVIEW":"✓ APPROVE"}</button>
     <button type="button" class="et-driver-reject-btn" onclick="window.EktaTracking.rejectDriverRequest('${esc(req.id)}',this)">REJECT</button>
    </div>
   </div>`;
 }
-async function approveDriverRequest(requestId,btn){
- if(!requestId)return;
- const oldText=btn?.textContent||"✓ APPROVE";
+// Targeted refresh after a confirmed status decision. No fleet GPS/FASTag reload.
+const etStatusReviewBusy=new Set();
+async function etReviewStatusRequest(requestId,btn,approve,verifiedKm=null){
+ const req=driverRequests.find(x=>String(x.id)===String(requestId));
+ if(!req)return alertUser("Pending request not found. Refresh Tracking.");
+ const key=String(req.trip_id);
+ if(etStatusReviewBusy.has(key))return;
+ if(!approve&&!window.confirm(`Reject ${clean(req.requested_status).toUpperCase()} request for ${driverRequestTruckNumber(req)}? This will not change the trip status.`))return;
+ etStatusReviewBusy.add(key);
+ const oldText=btn?.textContent;
+ if(btn){btn.disabled=true;btn.textContent=approve?"Approving...":"Rejecting...";}
+ let confirmed=false;
  try{
-  if(btn){btn.disabled=true;btn.textContent="Approving...";}
-  const r=await S.rpc("approve_driver_status_request",{p_request_id:requestId});
+  const started=performance.now();
+  const linked=!!req.odometer_reading_id;
+  const r=await S.rpc(linked?"ekta_review_odometer_status":(approve?"approve_driver_status_request":"reject_driver_status_request"),linked?{p_request_id:requestId,p_approve:approve,p_km:verifiedKm}:{p_request_id:requestId});
+  console.info("[EKTA] Status review RPC ms",Math.round(performance.now()-started));
   if(r.error)throw r.error;
-  await loadAll();
-  if($("etDriverActionModal")?.classList.contains("show"))renderDriverRequestsInModal(clean($("etDriverActionTruckId")?.value));
+  if(r.data?.success!==true)throw new Error(r.data?.message||"Request decision not confirmed.");
+  confirmed=true;
+  ++etLoadSequence; // prevent older full snapshots from overwriting the decision
+  driverRequests=driverRequests.filter(x=>String(x.id)!==String(requestId));
+  const refreshStarted=performance.now();
+  if(approve){
+   const [tripResult,truckResult]=await Promise.all([
+    S.from(T.trips).select("*").eq("id",req.trip_id).single(),
+    S.from(T.trucks).select("id,truck_number,vehicle_type,capacity_ton,owner_name,status,empty_from_location").eq("id",req.truck_id).single()
+   ]);
+   if(tripResult.error||truckResult.error)throw tripResult.error||truckResult.error;
+   trips=trips.map(t=>String(t.id)===String(req.trip_id)?tripResult.data:t);
+   trucks=trucks.map(t=>String(t.id)===String(req.truck_id)?truckResult.data:t);
+  }
+  console.info("[EKTA] Targeted status refresh ms",Math.round(performance.now()-refreshStarted));
  }catch(e){
-  console.error("[EKTA TRACKING] Driver approval failed:",e);
+  console.error("[EKTA TRACKING] Status review:",e);
+  alertUser(confirmed?"Decision saved. Tracking refresh failed; use Refresh to see the latest status.":"Decision not confirmed: "+(e.message||"Database error"));
+ }finally{
+  etStatusReviewBusy.delete(key);
   if(btn){btn.disabled=false;btn.textContent=oldText;}
-  alertUser("Driver request approval failed: "+(e.message||"Database error"));
+  if(confirmed){render();if($("etDriverActionModal")?.classList.contains("show"))renderDriverRequestsInModal(clean($("etDriverActionTruckId")?.value));}
  }
+}
+async function approveDriverRequest(requestId,btn){
+ const req=driverRequests.find(x=>String(x.id)===String(requestId));
+ if(!req?.odometer_reading_id)return etReviewStatusRequest(requestId,btn,true);
+ if(document.getElementById("etOdometerReview"))return;
+ const dialog=document.createElement("dialog");dialog.id="etOdometerReview";
+ dialog.style.cssText="width:min(560px,94vw);max-height:90vh;overflow:auto;border:1px solid #ccd5df;border-radius:12px;padding:18px;color:#173653;background:white;z-index:99999";
+ dialog.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center"><strong>${esc(driverRequestTruckNumber(req))} • ${esc(req.requested_status)} KM</strong><button type="button" data-close>✕</button></div><p data-info>Loading meter photo...</p><div style="overflow:auto;max-height:50vh"><img data-photo alt="Odometer photo" style="display:none;width:100%;cursor:zoom-in"></div><label style="display:block;margin-top:12px">Verified KM</label><input data-km type="number" min="0" step="any" placeholder="Enter KM from photo" style="width:100%;padding:10px;box-sizing:border-box"><p style="font-size:12px">Verify the photo and correct the driver reading if needed.</p><button data-approve disabled type="button" style="background:#09995f;color:white;padding:10px;border:0;border-radius:6px">✓ APPROVE</button> <button data-reject type="button">REJECT</button>`;
+ document.body.appendChild(dialog);dialog.addEventListener("close",()=>dialog.remove());dialog.querySelector("[data-close]").onclick=()=>dialog.close();dialog.showModal();
+ const info=dialog.querySelector("[data-info]"),img=dialog.querySelector("[data-photo]"),km=dialog.querySelector("[data-km]"),ok=dialog.querySelector("[data-approve]");
+ dialog.querySelector("[data-reject]").onclick=()=>{dialog.close();etReviewStatusRequest(requestId,btn,false);};
+ try{
+  const r=await S.from("trip_odometer_readings").select("id,trip_id,truck_id,driver_id,odometer_km,photo_url,status").eq("id",req.odometer_reading_id).single();
+  if(r.error)throw r.error;const d=r.data;
+  if(d.trip_id!==req.trip_id||d.truck_id!==req.truck_id||d.driver_id!==req.driver_id||d.status!=="PENDING")throw new Error("Reading does not match pending request");
+  let photoPath=String(d.photo_url||"");
+  if(/^https:\/\//i.test(photoPath)){const old=new URL(photoPath);const match=old.pathname.match(/\/storage\/v1\/object\/(?:public|sign|authenticated)\/trips\/(.+)$/);if(!match)throw new Error("Invalid meter storage path");photoPath=decodeURIComponent(match[1]);}
+  if(!photoPath.startsWith("odometer/"+req.trip_id+"/"))throw new Error("Invalid meter storage path");
+  const signed=await S.storage.from("trips").createSignedUrl(photoPath,3600);if(signed.error||!signed.data?.signedUrl)throw signed.error||new Error("Photo URL unavailable");const url=new URL(signed.data.signedUrl);
+  km.value=d.odometer_km==null?"":String(d.odometer_km);
+  img.onload=()=>{info.textContent="Click photo to zoom";ok.disabled=false;};img.onerror=()=>{info.textContent="Photo could not load. Close and retry.";ok.disabled=true;};
+  img.onclick=()=>{const zoom=img.style.width==="200%";img.style.width=zoom?"100%":"200%";img.style.maxWidth="none";img.style.cursor=zoom?"zoom-in":"zoom-out";};img.style.display="block";img.src=url.href;
+  ok.onclick=()=>{const value=km.value.trim();if(!value||!km.checkValidity()||!Number.isFinite(Number(value))||Number(value)<0){info.textContent="Enter verified KM first.";return;}dialog.close();etReviewStatusRequest(requestId,btn,true,value);};
+ }catch(e){info.textContent="Unable to load reading: "+(e.message||"Database error");}
 }
 
 function renderError(m){if($("etRows"))$("etRows").innerHTML=`<tr><td colspan="14" style="padding:25px;color:#c52b3d">⚠ ${esc(m)}</td></tr>`;if($("etCountText"))$("etCountText").textContent="Database / schema issue"}
@@ -898,23 +950,8 @@ function openDriverRequestsForTruck(truckId){
   else alertUser("Open Driver Requests in the Tracking notifications panel.");
  }
 }
-async function rejectDriverRequest(requestId,btn){
- const req=driverRequests.find(x=>String(x.id)===String(requestId));
- if(!req)return alertUser("Pending request not found. Refresh Tracking.");
- if(!window.confirm(`Reject ${clean(req.requested_status).toUpperCase()} request for ${driverRequestTruckNumber(req)}? This will not change the trip status.`))return;
- if(btn)btn.disabled=true;
- try{
-  // Use the targeted SECURITY DEFINER RPC, just as approval uses its own RPC.
-  // This changes only the pending request row, never the trip lifecycle.
-  const result=await S.rpc("reject_driver_status_request",{p_request_id:requestId});
-  if(result.error)throw result.error;
-  if(result.data?.success!==true)throw new Error(result.data?.message||"Request could not be rejected.");
-  await loadAll();
-  const tid=String(req.truck_id);
-  if($("etDriverActionModal")?.classList.contains("show"))renderDriverRequestsInModal(tid);
- }catch(e){console.error("[EKTA TRACKING] Reject failed:",e);alertUser("Reject failed: "+(e.message||"Database error"));}
- finally{if(btn)btn.disabled=false;}
-}
+async function rejectDriverRequest(requestId,btn){return etReviewStatusRequest(requestId,btn,false);}
+
 function trackingTruckDriverAvatar(r){
  const d=r.d,tid=esc(r.t.id),name=d?clean(d.name):"No Driver";
  const photo=d?driverPhotoUrl(d):"";
@@ -5388,7 +5425,8 @@ window.EktaTracking={openLR,openTripTrackingHistory,shareSingleTruckLocation,cop
 /* Fleet document expiry popup — read-only, isolated integration. */
 const etFleetReminder=(()=>{
  const FOUR_HOURS=4*60*60*1000, KEY="ekta_fleet_expiry_reminder_until_v1";
- let busy=false, shown=false, lastChecked=0, lastRows=[];
+ let busy=false, shown=false, lastChecked=0, lastRows=[], snapshotReady=false;
+ let checkedAt="";
  const el=id=>document.getElementById(id);
  const safe=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
  const normalized=v=>String(v||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
@@ -5427,21 +5465,55 @@ const etFleetReminder=(()=>{
    const list=[];
    for(const d of chosen.values()){
     const days=remaining(d.expiry_date);
-    if(!Number.isFinite(days)||days>30)continue;
+    if(!Number.isFinite(days))continue;
     const truckNo=vehicleMap.get(String(d.truck_id));if(!truckNo)continue;
-    list.push({truck:truckNo,type:d.document_type,expiry:d.expiry_date,days,level:category(days)});
+    list.push({truckId:d.truck_id,truck:truckNo,type:d.document_type,expiry:d.expiry_date,days,level:category(days)});
    }
    list.sort((a,b)=>a.days-b.days||normalized(a.truck).localeCompare(normalized(b.truck)));
    lastRows=list;
-   if(!list.length)return;
-   const counts={critical:0,pink:0,yellow:0,green:0};list.forEach(x=>counts[x.level]++);
-   el('etFerCounts').innerHTML=[['critical','Critical'],['pink','10 Days'],['yellow','20 Days'],['green','30 Days']].map(([k,label])=>`<div class="et-fer-count ${k}"><strong>${counts[k]}</strong><span>${label}</span></div>`).join('');
-   el('etFerList').innerHTML=list.map(x=>`<div class="et-fer-row ${x.level}"><div><div class="et-fer-truck">${safe(x.truck)}</div><div class="et-fer-doc">${safe(String(x.type||'').replace(/_/g,' ').toUpperCase())} · Expires ${safe(x.expiry)}</div></div><span class="et-fer-days">${x.days<0?`${Math.abs(x.days)} days overdue`:x.days===0?'Expires today':`${x.days} days left`}</span></div>`).join('');
-   el('etFerUpdated').textContent=`${list.length} documents need attention · Checked ${new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})}`;
+   if(!list.some(x=>x.days<=30))return;
+   checkedAt=new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'});
+   setupFilters();draw();
    el('etFleetExpiryReminder').classList.add('et-visible');shown=true;
   }catch(e){console.warn('[EKTA TRACKING] Fleet expiry reminder unavailable:',e?.message||e)}
   finally{busy=false}
  }
+ function vehicleState(x){
+  if(!snapshotReady||!truck(x.truckId))return {stage:'UNKNOWN',noDriver:false};
+  return {stage:statusOf(activeTrip(x.truckId)),noDriver:!activeDriver(x.truckId)};
+ }
+ const docKey=v=>String(v||'').trim().toUpperCase().replace(/[ _-]+/g,' ');
+ function setupFilters(){
+  const host=el('etFerCounts');if(!host)return;
+  if(!el('etFerFilters')){
+   const bar=document.createElement('div');bar.id='etFerFilters';bar.style.cssText='display:flex;flex-wrap:wrap;gap:8px;padding:0 22px 8px;align-items:end';
+   bar.innerHTML=`<label style="flex:1;min-width:130px;font-size:11px;font-weight:800">Document Type<select id="etFerDocFilter" class="et-input"></select></label><label style="flex:1;min-width:130px;font-size:11px;font-weight:800">Vehicle Status<select id="etFerVehicleFilter" class="et-input"><option value="">All Vehicles</option><option value="NO_DRIVER">No Driver</option><option value="ON_TRIP">On Trip</option><option value="PROGRAM">Program</option><option value="LOADING">Loading</option><option value="RUNNING">Running</option><option value="REPORTING">Reporting</option><option value="EMPTY">Empty</option><option value="UNKNOWN">Status unavailable</option></select></label><label style="flex:1;min-width:130px;font-size:11px;font-weight:800">Expiry Status<select id="etFerDateFilter" class="et-input"><option value="">All Alerts</option><option value="expired">Expired</option><option value="7">Next 7 Days</option><option value="15">Next 15 Days</option><option value="30">Next 30 Days</option></select></label><button type="button" id="etFerReset" class="et-fer-btn">Reset</button>`;
+   const head=el('etFerTitle').closest('.et-fer-head');
+   const heading=document.createElement('div');heading.style.cssText='flex:1;min-width:220px';
+   while(head.firstChild)heading.appendChild(head.firstChild);
+   head.appendChild(heading);head.style.display='flex';head.style.flexWrap='wrap';head.style.alignItems='center';head.style.gap='12px 20px';
+   head.insertAdjacentHTML('beforeend',`<div id="etFerCustomDates" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;color:white"><label style="flex:1;min-width:135px;font-size:11px;font-weight:800">From Date<input type="date" id="etFerFrom" class="et-input" style="background:white;color:#193550;width:100%;box-sizing:border-box"></label><label style="flex:1;min-width:135px;font-size:11px;font-weight:800">To Date<input type="date" id="etFerTo" class="et-input" style="background:white;color:#193550;width:100%;box-sizing:border-box"></label></div>`);
+   el('etFerCustomDates').addEventListener('change',draw);
+   host.after(bar);bar.addEventListener('change',draw);el('etFerReset').onclick=()=>{for(const id of ['etFerDocFilter','etFerVehicleFilter','etFerDateFilter','etFerFrom','etFerTo'])el(id).value='';draw();};
+  }
+  const select=el('etFerDocFilter'),old=select.value;select.replaceChildren(new Option('All Documents',''));
+  for(const k of [...new Set(lastRows.map(x=>docKey(x.type)))].sort())if(k)select.add(new Option(k,k));
+  if([...select.options].some(o=>o.value===old))select.value=old;
+ }
+ function draw(){
+  if(!el('etFerList'))return;
+  const doc=el('etFerDocFilter')?.value||'',vehicle=el('etFerVehicleFilter')?.value||'',expiry=el('etFerDateFilter')?.value||'';
+  const from=el('etFerFrom')?.value||'',to=el('etFerTo')?.value||'',custom=!!(from||to);
+  const validRange=!!from&&!!to&&from<=to;
+  const dateMatch=x=>(custom?validRange&&dayNumber(x.expiry)>=dayNumber(from)&&dayNumber(x.expiry)<=dayNumber(to):expiry?true:x.days<=30)&&(!expiry|| (expiry==='expired'?x.days<0:x.days>=0&&x.days<=Number(expiry)));
+  const rows=lastRows.map(x=>({...x,...vehicleState(x)})).filter(x=>(!doc||docKey(x.type)===doc)&&(!vehicle||(vehicle==='NO_DRIVER'?x.noDriver:vehicle==='ON_TRIP'?['RUNNING','REPORTING'].includes(x.stage):x.stage===vehicle))&&dateMatch(x));
+  const counts={critical:0,pink:0,yellow:0,green:0};rows.forEach(x=>{if(x.days<=30)counts[x.level]++;});
+  el('etFerCounts').innerHTML=[['critical','Critical'],['pink','10 Days'],['yellow','20 Days'],['green','30 Days']].map(([k,label])=>`<div class="et-fer-count ${k}"><strong>${counts[k]}</strong><span>${label}</span></div>`).join('');
+  const chip=(label,bg,fg)=>`<span style="display:inline-block;margin-left:7px;padding:3px 7px;border-radius:5px;font-size:10px;font-weight:800;background:${bg};color:${fg}">${safe(label)}</span>`;
+  el('etFerList').innerHTML=rows.map(x=>`<div class="et-fer-row ${x.level}"><div><div class="et-fer-truck">${safe(x.truck)}${chip(x.stage==='UNKNOWN'?'STATUS UNAVAILABLE':x.stage==='RUNNING'?'ON TRIP · RUNNING':x.stage==='REPORTING'?'ON TRIP · REPORTING':x.stage,'#e8eef5','#193550')}${x.noDriver?chip('NO DRIVER','#ffe3e7','#b71e35'):''}</div><div class="et-fer-doc">${safe(docKey(x.type))} · Expires ${safe(x.expiry)}</div></div><span class="et-fer-days">${x.days<0?`${Math.abs(x.days)} days overdue`:x.days===0?'Expires today':`${x.days} days left`}</span></div>`).join('')||'<div style="padding:20px;text-align:center;color:#56677d">'+(custom&&!validRange?'Select a valid From and To date':'No matching document alerts')+'</div>';
+  el('etFerUpdated').textContent=`${rows.length} of ${custom?lastRows.length:lastRows.filter(x=>x.days<=30).length} documents · Checked ${checkedAt}${snapshotReady?'':' · Vehicle status loading'}`;
+ }
+ function refreshStatus(){snapshotReady=true;if(shown)draw();}
  function setup(){
   el('etFerRemind')?.addEventListener('click',postpone);
   el('etFerView')?.addEventListener('click',async()=>{
@@ -5463,11 +5535,11 @@ const etFleetReminder=(()=>{
     window.alert("Fleet Management could not be opened. Please try again.");
    }finally{if(button)button.disabled=false;}
   });
-  setInterval(()=>check(),60000);
+  setInterval(()=>{if(shown)draw();else check();},60000);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)check(true)});
   check(true);
  }
- return {setup,check};
+ return {setup,check,refreshStatus};
 })();
 
 /* ========================= 22. INIT ========================= */
