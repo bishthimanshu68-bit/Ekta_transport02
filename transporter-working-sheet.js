@@ -265,3 +265,29 @@
 // Prevent accidental changes to numeric fields while retaining typing and Tab/Enter.
 document.addEventListener('keydown',e=>{if(e.target instanceof HTMLInputElement&&e.target.type==='number'&&(e.key==='ArrowUp'||e.key==='ArrowDown'))e.preventDefault();},true);
 document.addEventListener('wheel',e=>{if(e.target instanceof HTMLInputElement&&e.target.type==='number'&&document.activeElement===e.target)e.preventDefault();},{capture:true,passive:false});
+
+;(()=>{
+
+// Keyboard scrolling for the active sheet; never intercept editing or modal controls.
+function installSheetArrows(container, scope, modal) {
+ if (!container || !scope) return;
+ container.tabIndex=0;
+ container.setAttribute('aria-label','Working sheet: use arrow keys to scroll');
+ container.addEventListener('pointerdown',e=>{
+  if(!e.target.closest('input,textarea,select,button,a,[contenteditable]')) container.focus({preventScroll:true});
+ });
+ scope.addEventListener('keydown',e=>{
+  if(e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;
+  if(e.target.closest?.('input,textarea,select,button,a,[contenteditable],[role="textbox"],[role="combobox"]'))return;
+  if(!modal && document.querySelector('dialog[open]'))return;
+  if(!container.isConnected||!container.getClientRects().length)return;
+  const x=e.key==='ArrowLeft'?-100:e.key==='ArrowRight'?100:0;
+  const y=e.key==='ArrowUp'?-48:e.key==='ArrowDown'?48:0;
+  if(x && container.scrollWidth<=container.clientWidth)return;
+  if(y && container.scrollHeight<=container.clientHeight)return;
+  e.preventDefault();container.scrollBy({left:x,top:y,behavior:'instant'});
+ });
+}
+
+installSheetArrows(document.getElementById('rows')?.closest('.tablewrap'),document,false);
+})();
