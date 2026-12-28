@@ -74,6 +74,7 @@
  }
  function render(){
   if(!loaded)return;
+  const workScroll=$('rows').closest('.tablewrap'), scrollLeft=workScroll?.scrollLeft||0, scrollTop=workScroll?.scrollTop||0;
   if(!daily)renderLedger();
   const openingParty=parties.find(p=>String(p.id)===ledgerParty);
   const openingPanel=$('partyOpeningSummary');
@@ -129,6 +130,7 @@
   }).join('')||`<tr><td colspan="${base.length+extra.length+1}">No trips found.</td></tr>`;
   for(const row of $('rows').querySelectorAll('tr[data-trip]')) paint(row);
   freezeTripColumns();
+  if(workScroll){workScroll.scrollLeft=scrollLeft;workScroll.scrollTop=scrollTop;}
   $('freightTotal').textContent=money(scope.reduce((s,t)=>note(t.notes,'FREIGHT_ENTERED_AT_PROGRAM')==='NO'?s:s+(amount(t.freight_amount??t.revenue)||0),0));
   $('pendingAdvanceTotal').textContent=money(scope.reduce((s,t)=>s+received(t,receiptCategory),0));
   $('pendingBalanceTotal').textContent=money(scope.reduce((s,t)=>s+Math.max(0,pendingFor(t)??0),0)); $('pendingLabel').textContent=advance?'Live Pending Advance':'Live Pending Balance';
@@ -167,12 +169,20 @@
  async function persist(id){if(busy.has(id)||invalid.has(id)||!drafts.has(id))return;const t=trips.find(x=>String(x.id)===id);if(!t)return;const values={...drafts.get(id)},old=t.transporter_working;busy.add(id);states.set(id,'Saving…');paintId(id);try{const next={...(old||{}),...values};if(!Object.prototype.hasOwnProperty.call(values,'_daily_advance_done')&&!Object.prototype.hasOwnProperty.call(values,'_fixed_auto')&&Object.keys(values).some(k=>['advance_payable','commission','tripal_extra','driver_advance','advance_tds','advance_other_deduction','advance_remarks'].includes(k)))next._daily_advance_done=false;if(values.advance_payable!=null&&(tripFreight(t)==null||values.advance_payable>tripFreight(t)))throw Error('Invalid Advance Payable');if(!Object.prototype.hasOwnProperty.call(values,'_fixed_auto')){next._fixed_auto={...old?._fixed_auto};next._fixed_manual={...old?._fixed_manual};for(const k of ['advance_payable','commission','advance_tds'])if(Object.prototype.hasOwnProperty.call(values,k)){delete next._fixed_auto[k];next._fixed_manual[k]=true;}}if(Object.prototype.hasOwnProperty.call(values,'advance_payable'))next.balance=calculations(t,next).balance;let query=db().from(t._historical?'transporter_historical_trips':'trips').update({transporter_working:next}).eq('id',t.id).eq('party_id',t.party_id);query=old==null?query.is('transporter_working',null):query.eq('transporter_working',JSON.stringify(old));const {data,error}=await query.select('id,transporter_working').single();if(error||!data)throw error||Error('Save not confirmed');t.transporter_working=data.transporter_working;const remaining={...drafts.get(id)};for(const k of Object.keys(values))if(remaining[k]===values[k])delete remaining[k];if(Object.keys(remaining).length)drafts.set(id,remaining);else drafts.delete(id);states.set(id,drafts.has(id)?'Unsaved changes':'Saved');}catch(err){states.set(id,'Not saved: '+err.message);}finally{busy.delete(id);paintId(id);if(drafts.has(id)&&!states.get(id).startsWith('Not saved'))schedule(id);}}
  $('rows').addEventListener('input',e=>{const row=e.target.closest('tr[data-trip]');if(!row||!e.target.dataset.field)return;const id=row.dataset.trip,t=trips.find(x=>String(x.id)===id);if(!t)return;try{rowValues(row);const el=e.target,w={...drafts.get(id),[el.dataset.field]:el.type==='text'?el.value:el.value===''?null:Number(el.value)};updateRow(row,t,{...t.transporter_working,...w});invalid.delete(id);drafts.set(id,w);unlocked.add(rowKey(id));states.set(id,'Unsaved changes');liveSummary();paint(row);schedule(id);}catch(err){invalid.add(id);clearTimeout(timers.get(id));states.set(id,'Invalid amount');paint(row);}});
  $('rows').addEventListener('focusout',e=>{const row=e.target.closest('tr[data-trip]');if(row&&drafts.has(row.dataset.trip))schedule(row.dataset.trip,0);});
- $('rows').addEventListener('click',e=>{const btn=e.target.closest('.save-work');if(!btn)return;const row=btn.closest('tr'),id=row.dataset.trip;if(states.get(id)?.startsWith('Not saved')){persist(id);return;}if(unlocked.has(rowKey(id))){if(drafts.has(id))schedule(id,0);unlocked.delete(rowKey(id));}else unlocked.add(rowKey(id));paint(row);if(unlocked.has(rowKey(id)))row.querySelector('[data-field]')?.focus();});
+ $('rows').addEventListener('click',e=>{const btn=e.target.closest('.save-work');if(!btn)return;const row=btn.closest('tr'),id=row.dataset.trip;if(states.get(id)?.startsWith('Not saved')){persist(id);return;}if(unlocked.has(rowKey(id))){if(drafts.has(id))schedule(id,0);unlocked.delete(rowKey(id));}else unlocked.add(rowKey(id));paint(row);});
+
+ // Unlock the selected field in place, without moving the sheet.
+ $('rows').addEventListener('dblclick',e=>{
+  const el=e.target.closest('input[data-field]'),row=el?.closest('tr[data-trip]');
+  if(!row||el.disabled)return;
+  unlocked.add(rowKey(row.dataset.trip));paint(row);
+  el.focus({preventScroll:true});el.select();
+ });
 
  // Charge remarks: compact display, same underlying working fields and save path.
  $('rows').addEventListener('click',e=>{
   const wrap=e.target.closest('.charge-remark-wrap');if(!wrap)return;
-  if(!e.target.closest('.charge-remark-open')&&!(e.target.matches('input')&&e.target.readOnly))return;
+  if(!e.target.closest('.charge-remark-open'))return;
   const row=wrap.closest('tr[data-trip]'),t=trips.find(x=>String(x.id)===row?.dataset.trip);if(!t)return;
   const key=wrap.dataset.charge+'_remark',field=wrap.querySelector('[data-field="'+key+'"]'),w={...t.transporter_working,...drafts.get(String(t.id))};
   const label=chargeLabels[chargeKeys.indexOf(wrap.dataset.charge.slice(7))]+' Remark';
