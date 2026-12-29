@@ -554,10 +554,26 @@ async function refreshMainMarket(){
  }catch(e){if(token===etMarketLoadToken)console.warn("Market Tracking refresh failed; previous snapshot retained",e);}
 }
 function mainMarketRows(){return selectedTrackingDate()===today()?etMainMarketRows:[];}
+
+async function marketTripCorrection(client,id,mode,refresh){
+ if(mode==='edit'){const url=new URL('market-vehicles.html',location.href);url.searchParams.set('editTrip',id);const win=window.open(url.href,'_blank');if(!win)throw Error('Allow popups to open Market Edit.');return;}
+ const q=await client.from('market_trips').select('*').eq('id',id).single();if(q.error)throw q.error;const t=q.data;
+ const stage=String(t.trip_status).toUpperCase();if(!['PROGRAM','LOADING','RUNNING','REPORTING'].includes(stage))throw Error('Only active market trips can be corrected.');
+ let payload={};
+ if(mode==='back'){
+  const prev={REPORTING:'RUNNING',RUNNING:'PROGRAM',LOADING:'PROGRAM'}[stage];if(!prev)throw Error('Already at PROGRAM.');
+  if(prev==='PROGRAM'&&(t.lr_number||t.lr_date))throw Error('LR / loading record exists. Returning to PROGRAM requires LR and accounting reconciliation; no changes saved.');
+  if(!window.confirm('Move '+stage+' back to '+prev+'?'))return;
+  payload={trip_status:prev};if(stage==='REPORTING')payload.reporting_date=null;else payload.loading_date=null;
+ }else{const url=new URL('market-vehicles.html',location.href);url.searchParams.set('editTrip',id);const win=window.open(url.href,'_blank');if(!win)throw Error('Allow popups to open Market Edit.');return;}
+
+ let update=client.from('market_trips').update(payload).eq('id',id).eq('trip_status',t.trip_status);if(t.updated_at)update=update.eq('updated_at',t.updated_at);const result=await update.select('id');if(result.error)throw result.error;if(result.data?.length!==1)throw Error('Trip changed elsewhere or save not confirmed. Refresh and retry.');await refresh();
+}
+
 function mainMarketRow(r){
  const t=r.trip,id=esc(t.id),next={PROGRAM:"RUNNING",RUNNING:"REPORTING",REPORTING:"COMPLETED"}[r.status];
  const kind=clean(r.p.party_type),billing=isBillingClient(r.p);
- return `<tr data-market-trip="${id}"><td><span class="zone et-zone-${esc(r.truckZone.toLowerCase())}">${esc(r.truckZone)}</span></td><td class="et-truck-avatar-cell"><div class="et-truck-driver-stack"><div class="et-truck-driver-avatar assigned" style="cursor:default" title="Market / Hired Vehicle"><span class="et-truck-avatar-fallback">MKT</span></div><span class="et-truck et-truck-under-avatar" style="cursor:default">${esc(r.t.truck_number)}</span><small>${esc(r.owner)}</small></div></td><td class="et-trip-internal">${esc(t.trip_number||"—")}</td><td class="et-party-cell">${esc(r.p.name||"—")}</td><td><span class="et-party-kind ${kind?(billing?"billing":"transporter"):""}">${kind?(billing?"BILLING":"TRANSPORTER"):"—"}</span></td><td class="et-route-cell">${esc(t.from_location||"—")}<span class="et-route-arrow">→</span></td><td class="et-route-cell">${esc(t.to_location||"—")}</td><td><div class="et-stage-actions"><span class="et-status-stack">${badge(r.status)}${etStatusTimer({...r,actualStage:r.status})}</span><button type="button" class="et-stage-next et-stage-${r.status.toLowerCase()}" title="Move to ${next}" data-market-next="${id}">➜</button></div></td><td><div class="et-location-wrap"><span class="et-location-text">${esc(t.current_location||t.from_location||"—")}</span><button type="button" class="et-location-edit" data-market-location="${id}">✏ Edit</button></div></td><td>—</td><td>${esc(fmtDT(t.updated_at||t.created_at))}<div style="margin-top:5px">${next==="REPORTING"?"Mark Reporting":next==="COMPLETED"?"Complete":"Mark Running"}</div></td></tr>`;
+ return `<tr data-market-trip="${id}"><td><span class="zone et-zone-${esc(r.truckZone.toLowerCase())}">${esc(r.truckZone)}</span></td><td class="et-truck-avatar-cell"><div class="et-truck-driver-stack"><div class="et-truck-driver-avatar assigned" style="cursor:default" title="Market / Hired Vehicle"><span class="et-truck-avatar-fallback">MKT</span></div><span class="et-truck et-truck-under-avatar" style="cursor:default">${esc(r.t.truck_number)}</span><small>${esc(r.owner)}</small></div></td><td class="et-trip-internal">${esc(t.trip_number||"—")}</td><td class="et-party-cell">${esc(r.p.name||"—")}<div class="et-party-pending"><button type="button" class="et-billing-edit" data-market-edit="${id}">✎ Edit Pending</button></div></td><td><span class="et-party-kind ${kind?(billing?"billing":"transporter"):""}">${kind?(billing?"BILLING":"TRANSPORTER"):"—"}</span></td><td class="et-route-cell">${esc(t.from_location||"—")}<span class="et-route-arrow">→</span></td><td class="et-route-cell">${esc(t.to_location||"—")}</td><td><div class="et-stage-actions"><span class="et-status-stack">${badge(r.status)}${etStatusTimer({...r,actualStage:r.status})}</span><button type="button" class="et-stage-next et-stage-${r.status.toLowerCase()}" title="Move to ${next}" data-market-next="${id}">➜</button></div></td><td><div class="et-location-wrap"><span class="et-location-text">${esc(t.current_location||t.from_location||"—")}</span><button type="button" class="et-location-edit" data-market-location="${id}">✏ Edit</button></div></td><td>—</td><td>${esc(fmtDT(t.updated_at||t.created_at))}<div style="margin-top:5px">${next==="REPORTING"?"Mark Reporting":next==="COMPLETED"?"Complete":"Mark Running"}</div><div class="et-last-update-back">${r.actualStage!=="PROGRAM"?`<button type="button" class="et-stage-back" data-market-back="${id}" title="Undo last stage">↶ BACK</button>`:""}</div></td></tr>`;
 }
 async function editMainMarketLocation(id){
  if(etMarketBusy.has(id))return;
@@ -586,7 +602,7 @@ async function advanceMainMarket(id){
   render();await refreshMainMarket();render();notifyMarketChange();
  }catch(e){alertUser("Market update failed: "+e.message);}finally{etMarketBusy.delete(id);}
 }
-document.addEventListener("click",e=>{const b=e.target.closest?.("[data-market-next]");if(b&&$("etRows")?.contains(b))advanceMainMarket(b.dataset.marketNext);const l=e.target.closest?.("[data-market-location]");if(l&&$("etRows")?.contains(l))editMainMarketLocation(l.dataset.marketLocation);});
+document.addEventListener("click",async e=>{const c=e.target.closest?.("[data-market-back],[data-market-edit]");if(c&&$("etRows")?.contains(c)){const id=c.dataset.marketBack||c.dataset.marketEdit;if(etMarketBusy.has(id))return;etMarketBusy.add(id);try{await marketTripCorrection(S,id,c.dataset.marketBack?"back":"edit",async()=>{await refreshMainMarket();render();notifyMarketChange()})}catch(err){alertUser(err.message)}finally{etMarketBusy.delete(id)}return;}const b=e.target.closest?.("[data-market-next]");if(b&&$("etRows")?.contains(b))advanceMainMarket(b.dataset.marketNext);const l=e.target.closest?.("[data-market-location]");if(l&&$("etRows")?.contains(l))editMainMarketLocation(l.dataset.marketLocation);});
 window.addEventListener("focus",()=>{const root=$("trackingModule");if(root&&root.style.display!=="none"&&dbOK())refreshMainMarket().then(render);});
 
 async function loadAll(){
@@ -1501,6 +1517,12 @@ function render(){
   if(head.innerHTML!==wanted)head.innerHTML=wanted;
  }
  const data=[...displayedRowsModel(),...mainMarketRows()].filter(r=>r.market&&["NO_DRIVER","DELAY","ALERT","EMPTY"].includes(filterStatus)?false:matchesFilter(r)).sort((a,b)=>{
+  // Keep hired vehicles after own fleet; in All Tracking keep NO DRIVER at the end.
+  if(!filterStatus || ["PROGRAM","RUNNING","REPORTING"].includes(filterStatus)){
+   const group=r=>r.market?1:(!filterStatus&&r.status==="NO_DRIVER"?2:0);
+   const groupOrder=group(a)-group(b);
+   if(groupOrder)return groupOrder;
+  }
   const defaultOrder=(ZONES.indexOf(a.truckZone)<0?99:ZONES.indexOf(a.truckZone))-(ZONES.indexOf(b.truckZone)<0?99:ZONES.indexOf(b.truckZone))||String(a.t.truck_number||"").localeCompare(String(b.t.truck_number||""));
   if(filterStatus || selectedTrackingDate()!==today())return defaultOrder;
   const ai=etAllRowOrder.get(String(a.t.id)),bi=etAllRowOrder.get(String(b.t.id));
