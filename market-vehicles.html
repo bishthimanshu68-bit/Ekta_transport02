@@ -206,7 +206,7 @@ body.market-drawer-active{overflow:hidden}
 #marketStageBackdrop .market-stage-info label:last-child{grid-column:1/-1}
 #marketStageBackdrop .market-stage-info input[readonly]{background:#f6f8fb;color:#41536a}
 @media(max-width:520px){#marketStageBackdrop .market-stage-info{grid-template-columns:1fr}#marketStageBackdrop .market-stage-info label:last-child{grid-column:auto}}
-</style><style>#marketProgramBackdrop .market-side-head{padding:9px 12px;background:#e4efff;color:#174b91;font-weight:800;border-radius:7px}#marketProgramBackdrop .market-hire-head{background:#fff0d9;color:#925600}#marketProgramBackdrop .market-margin{display:flex;justify-content:space-between;padding:10px;background:#edf5f2;border-radius:7px}#marketProgramBackdrop .formgrid{grid-template-columns:repeat(2,minmax(0,1fr))}</style></head><body><section class="market-page" id="etMarketPage">
+</style><style>#marketProgramBackdrop .market-side-head{padding:9px 12px;background:#e4efff;color:#174b91;font-weight:800;border-radius:7px}#marketProgramBackdrop .market-hire-head{background:#fff0d9;color:#925600}#marketProgramBackdrop .market-margin{display:flex;justify-content:space-between;padding:10px;background:#edf5f2;border-radius:7px}#marketProgramBackdrop .formgrid{grid-template-columns:repeat(2,minmax(0,1fr))}</style><style>.market-own-edit,.market-own-back{font-size:11px;font-weight:800;color:#15558a;background:#edf6ff;border:1px solid #c5d8ec;border-radius:6px;padding:5px 8px;cursor:pointer;margin-top:5px}</style></head><body><section class="market-page" id="etMarketPage">
 <div class="inner">
 <div class="top">
 <div class="title"><h1>MARKET / HIRED VEHICLES</h1><p>Outside transporters • Reusable vehicles • Trip-wise history</p></div>
@@ -559,14 +559,14 @@ function marketRender(status=marketActiveStatus){
   function cell(value,cls){const td=document.createElement('td');if(cls)td.className=cls;td.textContent=value||'—';tr.append(td);return td}
   cell('—');
   const truckCell=document.createElement('td'),truckNo=document.createElement('strong');truckNo.className='market-truck-number';truckNo.textContent=t.number||vehicle?.number||'—';const transport=document.createElement('span');transport.className='market-transport-inline';transport.textContent=owner?.transport||'Owner not found';truckCell.append(truckNo,transport);tr.append(truckCell);
-  cell(t.party,'market-party-name');cell(t.partyStatus||'—');cell(t.from);cell(t.to);
+  const partyCell=cell(t.party,'market-party-name');if(t.id&&!['COMPLETED','CANCELLED'].includes(t.status)){const edit=document.createElement('button');edit.type='button';edit.className='market-own-edit';edit.textContent='✎ Edit Pending';edit.onclick=()=>window.marketCorrectTrip(t.id,'edit');partyCell.append(document.createElement('br'),edit);}cell(t.partyStatus||'—');cell(t.from);cell(t.to);
   const action=document.createElement('td'),buttons=document.createElement('div');buttons.className='market-action-set';
   const makeButton=(text,cls,fn,label)=>{const b=document.createElement('button');b.type='button';b.className=cls;b.textContent=text;b.title=label;b.setAttribute('aria-label',label);b.onclick=fn;buttons.append(b)};
   if(t.status==='EMPTY')makeButton('+ Program','btn primary',()=>{marketProgramOpen();document.getElementById('mpTruck').value=t.truckId;document.getElementById('mpTruckSearch').value=t.number||'';marketProgramTruckChanged()},'New Program');
   else {
    if(!['COMPLETED','CANCELLED'].includes(t.status)){
     if(t.status==='PROGRAM'||t.status==='LOADING')makeButton('✕','market-cancel',()=>marketSetStatus(t.id,'CANCELLED'),'Cancel trip');
-    else makeButton('🔧','market-edit-stage',()=>marketOpenManualLocation(t.id),'Update location');
+
    }
    const badge=document.createElement('span');badge.className='market-stage-badge '+t.status.toLowerCase();badge.textContent=t.status;buttons.append(badge);
    const next={PROGRAM:'RUNNING',LOADING:'RUNNING',RUNNING:'REPORTING',REPORTING:'COMPLETED'}[t.status];
@@ -577,7 +577,7 @@ function marketRender(status=marketActiveStatus){
   if(t.status!=='EMPTY'&&!['COMPLETED','CANCELLED'].includes(t.status)){
    const edit=document.createElement('button');edit.type='button';edit.className='market-location-edit';edit.textContent='✏️ Edit';edit.onclick=()=>marketOpenManualLocation(t.id);location.append(edit);
   }tr.append(location);
-  const last=document.createElement('td');last.textContent=t.updatedAt?new Date(t.updatedAt).toLocaleString('en-IN'):'—';tr.append(last);body.append(tr);
+  const last=document.createElement('td');last.textContent=t.updatedAt?new Date(t.updatedAt).toLocaleString('en-IN'):'—';if(t.id&&['PROGRAM','LOADING','RUNNING','REPORTING'].includes(t.status)){const label=document.createElement('div');label.textContent=({PROGRAM:'Open Program',LOADING:'Mark Running',RUNNING:'Mark Reporting',REPORTING:'Complete'})[t.status];label.style.marginTop='5px';last.append(label);if(t.status!=='PROGRAM'){const back=document.createElement('button');back.type='button';back.className='market-own-back';back.textContent='↶ BACK';back.onclick=()=>window.marketCorrectTrip(t.id,'back');last.append(back);}}tr.append(last);body.append(tr);
  }
  if(!rows.length){const tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=9;td.className='owner-empty';td.textContent='No records for this status.';tr.append(td);body.append(tr)}
  table.append(body);const wrap=document.createElement('div');wrap.className='market-trip-scroll';wrap.append(table);panel.append(wrap);

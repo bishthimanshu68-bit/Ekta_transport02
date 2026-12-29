@@ -23,7 +23,7 @@ async function query(table){const {data,error}=await db().from(table).select('*'
 async function marketLoadParties(){const rows=[];for(let offset=0;;offset+=1000){const r=await db().from('parties').select('*').order('id').range(offset,offset+999);if(r.error)throw r.error;rows.push(...(r.data||[]));if((r.data||[]).length<1000)return rows;}}
 window.marketProgramParties=()=>partyIndex;
 window.marketProgramLocationSearch=async q=>{const {data,error}=await db().from('ekta_location_master').select('location_name,district,state').ilike('location_name',q.replace(/[%_]/g,'')+'%').order('location_name').limit(35);if(error)throw error;return data||[]};
-async function reload(){if(loading)return;loading=true;ready=false;message('Connecting to Supabase…');try{const o=await query('market_transporters');const v=await query('market_vehicles');owners=o.map(ownerFrom);vehicles=v.map(truckFrom);const t=await query('market_trips');journeys=t.map(tripFrom);try{partyIndex=await marketLoadParties()}catch(e){console.warn('Party status lookup unavailable',e);partyIndex=[]}for(const trip of journeys){if(trip.partyStatus)continue;const p=partyIndex.find(p=>[p.party_name,p.name].some(n=>norm(n)&&norm(trip.party).includes(norm(n))));if(p)trip.partyStatus=norm(p.party_type||p.type||p.category)}ready=true;message('Supabase connected • '+owners.length+' Market Owners • '+vehicles.length+' Market Trucks • '+journeys.length+' Trips');ownerRender();truckRender();marketRender(typeof marketActiveStatus==='string'?marketActiveStatus:'EMPTY');}catch(e){console.error('[Market Supabase]',e);message('NOT CONNECTED — '+e.message+' No records will be saved to browser storage.',true);}finally{loading=false;if(syncPending){syncPending=false;reload();}}}
+async function reload(){if(loading)return;loading=true;ready=false;message('Connecting to Supabase…');try{const o=await query('market_transporters');const v=await query('market_vehicles');owners=o.map(ownerFrom);vehicles=v.map(truckFrom);const t=await query('market_trips');journeys=t.map(tripFrom);try{partyIndex=await marketLoadParties()}catch(e){console.warn('Party status lookup unavailable',e);partyIndex=[]}for(const trip of journeys){if(trip.partyStatus)continue;const p=partyIndex.find(p=>[p.party_name,p.name].some(n=>norm(n)&&norm(trip.party).includes(norm(n))));if(p)trip.partyStatus=norm(p.party_type||p.type||p.category)}ready=true;if(requestedEdit){const id=requestedEdit;requestedEdit=null;history.replaceState(null,'',location.pathname);setTimeout(()=>window.marketCorrectTrip(id,'edit'),0);}message('Supabase connected • '+owners.length+' Market Owners • '+vehicles.length+' Market Trucks • '+journeys.length+' Trips');ownerRender();truckRender();marketRender(typeof marketActiveStatus==='string'?marketActiveStatus:'EMPTY');}catch(e){console.error('[Market Supabase]',e);message('NOT CONNECTED — '+e.message+' No records will be saved to browser storage.',true);}finally{loading=false;if(syncPending){syncPending=false;reload();}}}
 function mustReady(){if(!ready){message('Supabase not ready. Please fix the connection before entering real data.',true);return false;}return true;}
 function fail(e){console.error('[Market Supabase Save]',e);alert('Supabase save FAILED. Nothing was saved locally. '+(e?.message||e));}
 async function write(table,payload,id){const c=db();const r=id?await c.from(table).update(payload).eq('id',id).select():await c.from(table).insert(payload).select();if(r.error)throw new Error(table+': '+r.error.message);if(!r.data?.length)throw new Error(table+': No saved row returned. Check RLS SELECT/INSERT/UPDATE policies.');if(table==='market_trips')marketSyncChannel?.postMessage("changed");return r.data[0];}
@@ -94,6 +94,59 @@ function marketQuickDate(label){
   document.addEventListener('keydown',onKey,true);cancel.onclick=()=>finish(null);confirm.onclick=accept;overlay.onclick=e=>{if(e.target===overlay)finish(null)};input.focus();
  });
 }
+
+async function marketTripCorrection(client,id,mode,refresh){
+ const q=await client.from('market_trips').select('*').eq('id',id).single();if(q.error)throw q.error;const t=q.data;
+ const stage=String(t.trip_status).toUpperCase();if(!['PROGRAM','LOADING','RUNNING','REPORTING'].includes(stage))throw Error('Only active market trips can be corrected.');
+ let payload={};
+ if(mode==='back'){
+  const prev={REPORTING:'RUNNING',RUNNING:'PROGRAM',LOADING:'PROGRAM'}[stage];if(!prev)throw Error('Already at PROGRAM.');
+  if(prev==='PROGRAM'&&(t.lr_number||t.lr_date))throw Error('LR / loading record exists. Returning to PROGRAM requires LR and accounting reconciliation; no changes saved.');
+  if(!window.confirm('Move '+stage+' back to '+prev+'?'))return;
+  payload={trip_status:prev};if(stage==='REPORTING')payload.reporting_date=null;else payload.loading_date=null;
+ }else{await openMarketEdit(t);return;}
+
+ let update=client.from('market_trips').update(payload).eq('id',id).eq('trip_status',t.trip_status);if(t.updated_at)update=update.eq('updated_at',t.updated_at);const result=await update.select('id');if(result.error)throw result.error;if(result.data?.length!==1)throw Error('Trip changed elsewhere or save not confirmed. Refresh and retry.');await refresh();
+}
+
+let editTrip=null,editSaving=false,editOpening=false;
+const formTitle=()=>document.querySelector('#marketProgramBackdrop .mh b');
+const saveButton=()=>document.querySelector('#marketProgramForm button[type="submit"]');
+function resetEdit(){editTrip=null;formTitle().textContent='NEW PROGRAM';saveButton().textContent='✓ Save Program';$('mpTruckSearch').readOnly=false;$('mpDate').readOnly=false;for(const k of ['mpParty','mpFrom','mpTo','mpCategory','mpHaier','mpWeight','mpFreight','mpHire'])$(k).disabled=false;$('marketProgramRequestContext').textContent='';}
+const closeProgram=marketProgramClose;
+marketProgramClose=function(){if(editSaving)return;resetEdit();closeProgram();};
+async function openMarketEdit(t){
+ if(editSaving||editOpening)return;editOpening=true;
+ try{
+ const vehicle=vehicles.find(v=>v.id===t.vehicle_id);if(!vehicle)throw Error('Market truck not found');
+ resetEdit();$('marketProgramForm').reset();window.marketRateReset();marketPartyChoice=null;
+ const o=document.createElement('option');o.value=vehicle.id;o.textContent=vehicle.number;$('mpTruck').replaceChildren(o);$('mpTruck').value=vehicle.id;
+ const meta=marketTripMeta(t.notes),party=partyIndex.find(p=>String(p.id)===String(meta.partyId));
+ const set=(k,v)=>{$(k).value=v??''};
+ set('mpTruckSearch',vehicle.number);set('mpDate',t.program_date);set('mpParty',t.party_name);set('mpPartySelected',t.party_name);set('mpPartyType',meta.partyStatus||party?.party_type);set('mpFrom',t.from_location);set('mpTo',t.to_location);set('mpHaier',meta.haier);set('mpWeight',meta.weight);set('mpNotes',norm(t.notes).replace(/\[MARKET_PARTY_META:[A-Za-z0-9_-]+\]/g,'').trim());
+ if(t.party_name)marketPartyChoice={id:meta.partyId||null,label:t.party_name};
+ if(party)await window.marketPartySelected(party);
+ if(meta.category&&!Array.from($('mpCategory').options).some(o=>o.value===meta.category))$('mpCategory').add(new Option(meta.category,meta.category));
+ set('mpCategory',meta.category);set('mpFreight',t.customer_freight);$('mpFreight').dataset.autoRate='no';set('mpHire',t.hire_freight);
+ editTrip=t;formTitle().textContent='EDIT MARKET TRIP';saveButton().textContent='Save Changes';$('mpTruckSearch').readOnly=true;$('mpDate').readOnly=true;
+ const locked=!['PROGRAM','LOADING'].includes(norm(t.trip_status).toUpperCase())||!!(t.lr_number||t.lr_date);
+ if(locked)for(const k of ['mpParty','mpFrom','mpTo','mpCategory','mpHaier','mpWeight','mpFreight','mpHire'])$(k).disabled=true;
+ $('marketProgramRequestContext').textContent=locked?'Existing LR / active journey: commercial and route fields locked until accounting linkage is verified. Remarks can be edited.':'Editing existing trip • Truck, program date and status stay unchanged.';
+ marketProgramTruckChanged();marketSyncForm();$('marketProgramBackdrop').classList.add('open');
+ }finally{editOpening=false;}
+}
+const createProgram=marketProgramSave;
+marketProgramSave=async function(e){if(!editTrip)return createProgram(e);e.preventDefault();if(!mustReady()||editSaving)return;
+ const t=editTrip,g=k=>norm($(k).value),meta=marketTripMeta(t.notes),locked=!['PROGRAM','LOADING'].includes(norm(t.trip_status).toUpperCase())||!!(t.lr_number||t.lr_date);
+ if(!locked&&g('mpParty')&&!marketPartyChoice)return alert('Select Party / Branch from suggestions.');
+ if(!locked&&(!g('mpFrom')||!g('mpTo')))return alert('From and To required.');
+ const nextMeta=locked?meta:{...meta,partyId:marketPartyChoice?.id||null,partyStatus:g('mpPartyType'),category:g('mpCategory'),weight:g('mpWeight'),haier:g('mpHaier')};
+ const payload={notes:(g('mpNotes')+'\n[MARKET_PARTY_META:'+btoa(unescape(encodeURIComponent(JSON.stringify(nextMeta)))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')+']').trim()};
+ if(!locked)Object.assign(payload,{party_name:g('mpPartySelected')||null,from_location:g('mpFrom'),to_location:g('mpTo'),customer_freight:g('mpFreight')?Number(g('mpFreight')):null,hire_freight:g('mpHire')?Number(g('mpHire')):null});
+ editSaving=true;saveButton().disabled=true;try{let q=db().from('market_trips').update(payload).eq('id',t.id).eq('trip_status',t.trip_status);if(t.updated_at)q=q.eq('updated_at',t.updated_at);const r=await q.select('id');if(r.error)throw r.error;if(r.data?.length!==1)throw Error('Trip changed elsewhere or save not confirmed.');editSaving=false;marketProgramClose();marketSyncChannel?.postMessage('changed');await reload();marketRender(norm(t.trip_status).toUpperCase()==='LOADING'?'PROGRAM':norm(t.trip_status).toUpperCase());}catch(err){fail(err)}finally{editSaving=false;saveButton().disabled=false;}
+};
+let requestedEdit=new URLSearchParams(location.search).get('editTrip');
+const correctionBusy=new Set();window.marketCorrectTrip=async(id,mode)=>{if(!mustReady()||correctionBusy.has(id))return;correctionBusy.add(id);try{await marketTripCorrection(db(),id,mode,async()=>{marketSyncChannel?.postMessage('changed');await reload()})}catch(e){fail(e)}finally{correctionBusy.delete(id)}};
 const marketPreviousSetStatus=marketSetStatus;
 marketSetStatus=async function(id,next){
  if(!mustReady())return;
@@ -126,7 +179,7 @@ marketStageSave=async function(e){
 const oldRender=marketRender;
 marketRender=function(status){oldRender(status);const n=$('marketStatusNote');if(n)n.textContent=ready?'LIVE SUPABASE • '+vehicles.length+' Market Trucks • '+journeys.length+' Trips • Own Fleet separate':'Supabase NOT CONNECTED — real data entry disabled';};
 const oldOpen=marketProgramOpen;
-marketProgramOpen=function(){if(!mustReady())return;oldOpen();};
+marketProgramOpen=function(){if(!mustReady()||editSaving||editOpening)return;resetEdit();oldOpen();};
 const oldOwnerOpen=ownerFormOpen;
 ownerFormOpen=function(id){if(!mustReady())return;oldOwnerOpen(id);$('ownerSaveBtn').textContent=id?'Update Owner (Supabase)':'Save Owner (Supabase)';};
 const oldTruckOpen=truckFormOpen;
