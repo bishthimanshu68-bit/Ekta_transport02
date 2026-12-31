@@ -460,6 +460,8 @@ function render(){
  podRowsCache=new WeakMap();
  ensureLedgerSummaryUI();
  modernFilters();
+ const ledgerPage=$('ektaLedgerPage');
+ ledgerPage.querySelectorAll('button[onclick*="EktaInvoice.openHistory"]').forEach(b=>{b.style.display=norm(type)==='billing client'?'':'none';});
  $('ledgerBillingTab').className='px-4 py-2 rounded-lg text-xs font-bold '+(type==='Billing Client'?'bg-blue-600 text-white':'bg-slate-100');
  $('ledgerTransporterTab').className='px-4 py-2 rounded-lg text-xs font-bold '+(type==='Transporter'?'bg-orange-600 text-white':'bg-slate-100');
  const all=visible(),q=$('ledgerSearch').value,matching=all.filter(p=>[p.party_code,p.name,p.city].every((v,i)=>matches($("modernFilter"+i)?.value||"",[v]))&&(!$("modernFilter3")?.value||trips.some(t=>String(t.party_id)===String(p.id)&&matches($("modernFilter3").value,[trucks.find(x=>String(x.id)===String(t.truck_id))?.truck_number])))&&matches(q,[p.party_code,p.name,p.city,p.zone,p.mobile,p.gst_number,...trips.filter(t=>String(t.party_id)===String(p.id)).flatMap(t=>[t.trip_number,t.lr_number,trucks.find(x=>String(x.id)===String(t.truck_id))?.truck_number])]));
@@ -833,7 +835,20 @@ function filter(s){statusFilter=s;summarySelection=null;selected=null;selectedTr
  function open(section){const page=$('ektaLedgerPage');if(!page)return;const scoped=['Billing Client','Transporter'].includes(section);for(const id of ['ledgerBillingTab','ledgerTransporterTab']){const el=$(id);if(el)el.style.display=scoped?'none':'';}page.classList.remove('hidden');if(scoped)setType(section);refresh();}
 function close(){if(window.EKTA_BILLING_STANDALONE){window.close();return;}$('ektaLedgerPage')?.classList.add('hidden');}
 function invoiceHistoryScope(){if(!window.EKTA_BILLING_STANDALONE||!summarySelection)return null;const ids=parties.filter(p=>!workingParty(p)&&summaryCompanyKey(p)===summarySelection.companyKey).map(p=>String(p.id));return {partyIds:ids,companyName:summaryCompanyName(parties.find(p=>!workingParty(p)&&summaryCompanyKey(p)===summarySelection.companyKey)||{})};}
- window.EktaPartyLedger={draftCandidates,haierLRBuild:"HAIER-COMBINED-5",openDailyEntry(){const url=new URL("transporter-working-sheet.html",location.href);url.searchParams.set("daily","1");if(!window.open(url.href,"_blank"))alert("Please allow pop-ups to open Daily Entry.");},saveInvoiceDamage,invoiceHistoryScope,open,close,refresh,render,backToSummary,selectSummary,chooseBillingUnit,confirmHaierRoute,saveConsigneeInline,setType,select,searchInput,searchKey,filter,setStatementSearch,podAction,closePODOverlay,openBillingEntry,editRate,toggle,preview};
+ function openDailyEntry(){
+  if(norm(type)==='transporter'){const url=new URL('transporter-working-sheet.html',location.href);url.searchParams.set('daily','1');if(!window.open(url.href,'_blank'))alert('Please allow pop-ups to open Daily Entry.');return;}
+  if(norm(type)!=='billing client')return;
+  if(loading)return alert('Please wait for ledger data to load.');
+  const d=document.createElement('dialog');d.className='modern-dialog';d.style.cssText='width:96vw;max-width:96vw;max-height:90vh;overflow:auto;margin:auto;padding:16px;background:white';
+  d.innerHTML=`<div class="modern-title"><b>Billing Parties · Daily Entry</b><button type="button" data-close>Close ×</button></div><div style="display:flex;gap:12px;align-items:end;flex-wrap:wrap;margin:12px 0"><label>Loading From <input type="date" data-from></label><label>Loading To <input type="date" data-to></label><label>Search <input data-search placeholder="Party / Vehicle / Trip"></label></div><p data-summary></p><div class="modern-scroll"><table class="modern-table"><thead><tr>${['Loading Date','Party Code','Party Name','Vehicle','Trip','From','To','Freight'].map(h=>'<th>'+h+'</th>').join('')}</tr></thead><tbody data-rows></tbody></table></div><p class="modern-note">Read-only daily loading summary. Existing billing rates and trip records are unchanged.</p>`;
+  const get=k=>d.querySelector('[data-'+k+']');const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());get('from').value=today;get('to').value=today;
+  function draw(){const from=get('from').value,to=get('to').value||from,q=get('search').value;const ps=new Map(parties.filter(p=>norm(p.party_type)==='billing client').map(p=>[String(p.id),p]));const rows=[];let total=0;
+   if(from&&to&&from<=to)for(const t of trips){const p=ps.get(String(t.party_id)),date=ledgerDate(t.loading_date);if(!p||!date||date<from||date>to||norm(t.trip_status)==='cancelled')continue;const vehicle=t.vehicle_number||trucks.find(x=>String(x.id)===String(t.truck_id))?.truck_number||'';if(!matches(q,[p.party_code,p.name,p.city,vehicle,t.trip_number,t.loading_point,t.destination]))continue;const f=rate(t);total+=f;rows.push({date,cells:[date,p.party_code,p.name,vehicle,t.trip_number,t.loading_point||t.from_location,t.destination||t.to_location,f?money(f):'Rate pending']});}
+   rows.sort((a,b)=>a.date.localeCompare(b.date)||String(a.cells[2]).localeCompare(String(b.cells[2])));get('summary').textContent=!from||from>to?'Select a valid date range':rows.length+' trips · Freight '+money(total);get('rows').innerHTML=rows.map(r=>'<tr>'+r.cells.map(v=>'<td>'+safe(v??'—')+'</td>').join('')+'</tr>').join('')||'<tr><td colspan="8">No billing trips found.</td></tr>';
+  }
+  document.body.append(d);d.onclose=()=>d.remove();get('close').onclick=()=>d.close();['from','to','search'].forEach(k=>get(k).oninput=draw);draw();d.showModal();
+ }
+ window.EktaPartyLedger={draftCandidates,haierLRBuild:"HAIER-COMBINED-5",openDailyEntry,saveInvoiceDamage,invoiceHistoryScope,open,close,refresh,render,backToSummary,selectSummary,chooseBillingUnit,confirmHaierRoute,saveConsigneeInline,setType,select,searchInput,searchKey,filter,setStatementSearch,podAction,closePODOverlay,openBillingEntry,editRate,toggle,preview};
 if(window.EKTA_BILLING_STANDALONE){
  document.addEventListener('DOMContentLoaded',async()=>{
   const params=new URLSearchParams(location.search);
