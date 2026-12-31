@@ -690,7 +690,7 @@ if ($("partyType")) $("partyType").value = activePartySection || "Billing Client
 
     function getFilteredParties() {
         const q = $("partySearch")?.value || "";
-        const type = $("partyTypeFilter")?.value || "";
+        const type = activePartySection || $("partyTypeFilter")?.value || "";
         const zone = $("partyZoneFilter")?.value || "";
         const status = $("partyStatusFilter")?.value || "";
 
@@ -879,6 +879,10 @@ if ($("partyType")) $("partyType").value = activePartySection || "Billing Client
         if (title) title.textContent = showRates ? "Party Rate List" : "Billing Companies & Units";
     }
 
+    function markPartyTab(tab) {
+        document.querySelectorAll("#partiesModule [data-party-tab]").forEach(el => { if(el.dataset.partyTab === tab) el.setAttribute("aria-current", "page"); else el.removeAttribute("aria-current"); });
+    }
+
     async function openBillingWorkspace(mode = "units") {
         const box = $("billingWorkspace");
         if (!box) return;
@@ -893,6 +897,7 @@ if ($("partyType")) $("partyType").value = activePartySection || "Billing Client
         if ($("rateAiStatus")) $("rateAiStatus").classList.add("hidden");
 
         box.classList.remove("hidden");
+        markPartyTab("rates");
         $("partyAiImportPanel")?.classList.add("hidden");
         $("partyMasterListArea")?.classList.add("hidden");
         setBillingPanel(mode);
@@ -901,6 +906,7 @@ if ($("partyType")) $("partyType").value = activePartySection || "Billing Client
     }
 
     function closeBillingWorkspace() {
+        markPartyTab("master");
         $("billingWorkspace")?.classList.add("hidden");
         $("partyMasterListArea")?.classList.toggle("hidden", !activePartySection);
         if ($("partyAiImportPanel")) $("partyAiImportPanel").classList.toggle("hidden", !activePartySection);
@@ -1889,7 +1895,12 @@ if ($("partyType")) $("partyType").value = activePartySection || "Billing Client
     }
 
     function showPartySection(type) {
-        activePartySection = type || "";
+        activePartySection = ["Billing Client", "Transporter"].includes(type) ? type : "";
+        $("partyHomeCards")?.classList.toggle("hidden", !!activePartySection);
+        $("partySectionHeader")?.classList.toggle("hidden", !activePartySection);
+        if ($("partySectionTitle")) $("partySectionTitle").textContent = activePartySection === "Billing Client" ? "BILLING PARTIES" : "TRANSPORTERS";
+        $("billingPartyTabs")?.classList.toggle("hidden", activePartySection !== "Billing Client");
+        $("transporterPartyTabs")?.classList.toggle("hidden", activePartySection !== "Transporter");
         closeBillingWorkspace();
         $("partyMasterListArea")?.classList.toggle("hidden", !activePartySection);
         if ($("partyAiImportPanel")) $("partyAiImportPanel").classList.toggle("hidden", !activePartySection);
@@ -1902,8 +1913,7 @@ if ($("partyType")) $("partyType").value = activePartySection || "Billing Client
         if ($("partyTypeFilter")) $("partyTypeFilter").value = type || "";
         if ($("partySearch")) $("partySearch").value = "";
         renderTable();
-        const table = $("partyTableBody")?.closest(".bg-white");
-        table?.scrollIntoView({ behavior: "smooth", block: "start" });
+        $("partiesModule")?.scrollIntoView({ block: "start" });
     }
 
     function renderAll() {
@@ -1931,10 +1941,8 @@ if ($("partyType")) $("partyType").value = activePartySection || "Billing Client
             window.__ektaRatePartyOutsideClickBound = true;
         }
 
-        // On first entry, show only the four module cards. The party table
-        // becomes visible only after Billing Parties or Transporters is chosen.
-        $("partyMasterListArea")?.classList.add("hidden");
-        $("partyAiImportPanel")?.classList.add("hidden");
+        // Reset to the two-card landing screen on module entry.
+        showPartySection("");
         await refresh();
         try { await loadBillingData(); } catch (error) { console.error("Billing workspace load failed:", error); }
         if ($("rateEffectiveFrom") && !$("rateEffectiveFrom").value) $("rateEffectiveFrom").value = new Date().toISOString().slice(0,10);
