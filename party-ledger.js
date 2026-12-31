@@ -753,6 +753,7 @@ async function saveInvoiceDamage(line,qty){
  const key='POD_PACKING_DAMAGE_QTY_DOC_'+slots[0];notes=notes.replace(new RegExp('\\[TRACKING:'+key+'=[^\\]]*\\]','gi'),'').trim()+' [TRACKING:'+key+'='+qty+']';
  let q=S().from(t._market?'market_trips':'trips').update({notes}).eq('id',t.id);q=old===null?q.is('notes',null):q.eq('notes',old);const result=await q.select('id,notes').single();if(result.error)throw result.error;if(result.data.notes!==notes)throw Error('POD save not confirmed.');t.notes=notes;render();
 }
+function damageBoxes(v){const q=Number(v||0);if(!Number.isSafeInteger(q)||q<0)throw Error('Verify POD damage box quantity before billing.');return q;}
 function buildDraftLines(p,chosen){const lines=chosen.map(t=>({trip_id:t._market?null:t.id,market_trip_id:t._market?t.id:null,truck:trucks.find(x=>String(x.id)===String(t.truck_id))?.truck_number||'',lr:podSummary(t).lrDisplay,lr_date:podSummary(t).dates.join(', ')||String(t.lr_date||'').slice(0,10),from:podSummary(t).from||t.loading_point||t.from_location||'',to:podSummary(t).to||t.destination||t.to_location||'',qty:podSummary(t).qty==='—'?'':podSummary(t).qty,size:podSummary(t).sizes.join(' / ')||t.vehicle_category||'',reporting_date:reportingDate(t)||null,unloading_date:unloadingDate(t)||null,customer_invoice_no:podSummary(t).invoices||null,freight:rate(t),...(note(t.notes,'BILLING_OTHER')!==''?{other:tripCharges(t).other}:{}),...(slabAmount(t)!==null?{detention:tripCharges(t).detention}:{})}));
  if(/\bHAIER\b/i.test(String(p.name||'')) || /^315(?:_|$)/.test(String(p.party_code||''))){
   if(!billingInvoiceCheckOK){throw Error('Invoice status could not be verified. Refresh first.');}
@@ -760,13 +761,13 @@ function buildDraftLines(p,chosen){const lines=chosen.map(t=>({trip_id:t._market
   const split=[];
   for(let i=0;i<chosen.length;i++){
    const t=chosen[i],base={...lines[i],...tripCharges(chosen[i])},docs=savedPODRows(t),expected=podSummary(t).lrs;
-   if(expected.length<=1){const q=podSummary(t).damage;split.push({...base,other:base.other-(q==='—'?0:150*Number(q)),lr_date:ledgerDate(base.lr_date)});continue;}
+   if(expected.length<=1){const q=podSummary(t).damage;split.push({...base,other:-150*damageBoxes(q==='—'?'':q),incentive:base.other+base.incentive,lr_date:ledgerDate(base.lr_date)});continue;}
    if(!docs.length||docs.length!==expected.length){throw Error('Verify separate POD entries for '+base.truck+' before billing.');}
    for(let j=0;j<docs.length;j++){
     const doc=docs[j],lr=String(doc['LR Number']||'').trim(),qty=String(doc['Quantity']??'').trim(),date=ledgerDate(doc['LR Date'])||ledgerDate(base.lr_date);
     if(!lr||/\s+-\s+|[,;]/.test(lr)||!expected.includes(lr)||!/^\d+(?:\.\d+)?$/.test(qty)||Number(qty)<=0||!date){throw Error('Verify individual LR number, quantity and YYYY-MM-DD LR date for '+base.truck+' / '+lr);}
     const damage=String(doc['Packing Damage Qty']??'').trim();
-    split.push({...base,detention:j===0?base.detention:0,labour:j===0?base.labour:0,ngt:j===0?base.ngt:0,incentive:j===0?base.incentive:0,other:(j===0?base.other:0)-150*Number(damage),lr,qty:Number(qty),lr_date:date,truck:t._market?base.truck:(doc['Vehicle Number']||base.truck),from:doc['From']||base.from,to:doc['To']||base.to,size:doc['Vehicle Size']||base.size,customer_invoice_no:doc['Invoice Number']||doc['Invoice No']||null,freight:j===0?base.freight:0.01});
+    split.push({...base,detention:j===0?base.detention:0,labour:j===0?base.labour:0,ngt:j===0?base.ngt:0,incentive:j===0?base.other+base.incentive:0,other:-150*damageBoxes(damage),lr,qty:Number(qty),lr_date:date,truck:t._market?base.truck:(doc['Vehicle Number']||base.truck),from:doc['From']||base.from,to:doc['To']||base.to,size:doc['Vehicle Size']||base.size,customer_invoice_no:doc['Invoice Number']||doc['Invoice No']||null,freight:j===0?base.freight:0.01});
    }
   }
   return split;
