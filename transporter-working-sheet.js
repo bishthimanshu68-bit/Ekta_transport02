@@ -52,7 +52,25 @@
  }
 
  // Freeze the contiguous Vehicle-to-To block; preceding party columns scroll away.
- let freezeObserver;
+ let freezeObserver, dailyLayoutObserver;
+ function syncDailyLayout(){
+  if(!daily)return;
+  const wrap=$('rows')?.closest('.tablewrap');if(!wrap)return;
+  if(!document.getElementById('ektaDailyResponsiveStyle')){
+   const style=document.createElement('style');style.id='ektaDailyResponsiveStyle';style.textContent=`
+   #rows .daily-group td{padding:7px 10px!important;background:#e7eef8!important;border-top:2px solid #36577d!important}
+   #rows .daily-group-bar{position:sticky;left:10px;box-sizing:border-box;width:var(--daily-visible-width, 280px);max-width:none;display:flex;flex-direction:column;align-items:stretch;gap:5px;white-space:normal;overflow-wrap:anywhere;font:13px/1.4 system-ui,sans-serif}
+   #rows .daily-group-bar strong{font-size:13px;color:#193754}
+   #rows .daily-group-bar [data-group-summary]{font-size:12px;color:#41556e;flex-basis:auto}
+   #rows .daily-receipt-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+   #rows .daily-receipt-actions button{width:auto;min-height:30px;padding:6px 10px!important;font:600 12px/1.3 system-ui,sans-serif;border-radius:6px;white-space:nowrap}
+   #rows .daily-receipt-actions button[data-category="PARTY_BALANCE"]{background:#fff;color:#2459cf;border:1px solid #a8bde3}
+   `;document.head.append(style);
+  }
+  const resize=()=>wrap.style.setProperty('--daily-visible-width',Math.max(0,wrap.clientWidth-24)+'px');resize();
+  if(!dailyLayoutObserver&&typeof ResizeObserver!=='undefined'){dailyLayoutObserver=new ResizeObserver(resize);dailyLayoutObserver.observe(wrap);}
+ }
+
  function freezeTripColumns(){
   const head=$('workHeaders'), body=$('rows');
   if(!head||!body)return;
@@ -130,11 +148,12 @@
    else {calc('balance');add(esc(date(reportDate(t))));add(esc(date(unloadDate(t))));add(detentionBadge(detentionDays(t)));balanceKeys.forEach(k=>add(input(k,w[k])));calc('totalBalance');payment();calc('pendingBalance');calc('reminder');add(remarks('balance_remarks',w.balance_remarks));}
    if(daily){calc(advance?'pendingBalance':'pendingAdvance');add(esc(money(received(t,advance?'PARTY_BALANCE':'PARTY_ADVANCE'))));}
    add('<button type="button" class="save-work">Edit</button>'+(daily&&advance?' <button type="button" class="daily-complete">Mark Done</button>':'')+'<small class="save-status"></small>');
-   const group=date(t.loading_date)+'|'+t.party_id;let header='';if(daily&&group!==lastGroup){lastGroup=group;const ts=filtered.filter(x=>date(x.loading_date)+'|'+x.party_id===group);header=`<tr class="daily-group" data-group="${esc(group)}"><td colspan="${base.length+extra.length+1}"><div class="daily-group-bar"><strong>${esc(p.party_code)} · ${esc(p.name)} · ${esc(date(t.loading_date))} · ${ts.length} trips</strong><span data-group-summary></span><button data-party-receipts="${esc(p.id)}" data-category="PARTY_ADVANCE">Advance receipts</button><button data-party-receipts="${esc(p.id)}" data-category="PARTY_BALANCE">Balance receipts</button></div></td></tr>`;}
+   const group=date(t.loading_date)+'|'+t.party_id;let header='';if(daily&&group!==lastGroup){lastGroup=group;const ts=filtered.filter(x=>date(x.loading_date)+'|'+x.party_id===group);header=`<tr class="daily-group" data-group="${esc(group)}"><td colspan="${base.length+extra.length+1}"><div class="daily-group-bar"><strong>${esc(p.party_code)} · ${esc(p.name)} · ${esc(date(t.loading_date))} · ${ts.length} trips</strong><span data-group-summary></span><div class="daily-receipt-actions"><button data-party-receipts="${esc(p.id)}" data-category="PARTY_ADVANCE">Advance receipts</button><button data-party-receipts="${esc(p.id)}" data-category="PARTY_BALANCE">Balance receipts</button></div></div></td></tr>`;}
    return header+`<tr data-trip="${esc(t.id)}">${cells.join('')}</tr>`;
   }).join('')||`<tr><td colspan="${base.length+extra.length+1}">No trips found.</td></tr>`;
   for(const row of $('rows').querySelectorAll('tr[data-trip]')) paint(row);
   dailyGroupSummary();
+  syncDailyLayout();
   freezeTripColumns();
   if(workScroll){workScroll.scrollLeft=scrollLeft;workScroll.scrollTop=scrollTop;}
   $('freightTotal').textContent=money(scope.reduce((s,t)=>note(t.notes,'FREIGHT_ENTERED_AT_PROGRAM')==='NO'?s:s+(amount(t.freight_amount??t.revenue)||0),0));
