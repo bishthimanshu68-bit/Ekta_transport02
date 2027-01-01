@@ -1,6 +1,8 @@
 /* EKTA TRANSPORT — PARTY LEDGER STEP 1: manual billing freight and invoice preview.
    Existing trips are read-only. Adjustments persist in party_trip_billing_rates. */
 (function(){'use strict';
+// Billing-only vehicle size normalization; preserve unknown categories and issued invoices.
+function billingSize(value){return [...new Set(String(value??'').split(/\s*\/\s*/).map(s=>{const m=s.trim().match(/^(32|34)\s*(?:[- ]?\s*(?:FT\.?|FEET|FOOT|['′])\s*)?(?:[- ]?\s*(?:SXL(?:-N)?|HQ))?$/i);return m?m[1]+'HQ':s.trim();}))].join(' / ');}
 const $=id=>document.getElementById(id),S=()=>window.supabaseClient;
 let parties=[],trips=[],trucks=[],overrides={},type='Billing Client',selected=null,loading=false,rateTableReady=true,selectedTrips=new Set(),statusFilter='all',dropdownOpen=false,dropdownIndex=0,invoiceTripIds=new Set(),manualIssuedPods=new Map(),statementSearch='',summarySelection=null,haierVerified={},haierVerificationAvailable=false,haierSaving=new Set();
  const searchText=v=>String(v??'').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/haier/g,'hair').replace(/[^a-z0-9]+/g,' ').trim().replace(/\s+/g,' ');
@@ -45,6 +47,15 @@ const rate=t=>{const saved=note(t.notes,'BILLING_FREIGHT');if(isHaierTrip(t)&&sa
  function chargeNumber(v){const x=Number(String(v??'').replace(/,/g,''));return Number.isFinite(x)?x:0;}
  let detentionSlabs=[], detentionReadOK=false;
  let issuedByTrip=new Map();
+ let issuedHaierLines=[];
+ const lrKey=v=>String(v??'').trim().toUpperCase();
+ function historicalMatches(t,rows){
+  if(!isHaierTrip(t))return [];
+  const lrs=new Set(podSummary(t).lrs.map(lrKey).filter(Boolean));
+  const vehicle=lrKey(trucks.find(x=>String(x.id)===String(t.truck_id))?.truck_number);
+  return rows.filter(x=>lrs.has(lrKey(x.line.lr))&&vehicle&&vehicle===lrKey(x.line.truck)&&billingPartyKey(x.invoice.party_id)===billingPartyKey(t.party_id));
+ }
+
  function slabAmount(t){if(!detentionReadOK||!billingInvoiceCheckOK||invoiceTripIds.has(String(t.id)))return null;const date=reportingDate(t),days=unloadingDays(t);if(!date||!Number.isInteger(days)||!unloadingDate(t)||unloadingDate(t)<date)return null;const rows=detentionSlabs.filter(r=>String(r.party_id)===String(t.party_id)&&r.effective_from<=date);const latest=rows.reduce((a,r)=>r.effective_from>a?r.effective_from:a,'');const active=rows.filter(r=>r.effective_from===latest).sort((a,b)=>a.day_from-b.day_from);if(!active.length||active.some(r=>r.calculation_mode!=='AUTO'))return null;let next=1,total=0,unlimited=false;for(const r of active){const a=Number(r.day_from),b=r.day_to===null?Infinity:Number(r.day_to),rate=Number(r.rate_per_day);if(unlimited||a!==next||b<a||!Number.isFinite(rate)||rate<0)return null;total+=Math.max(0,Math.min(days,b)-a+1)*Math.round(rate*100);unlimited=b===Infinity;next=b+1;}return unlimited?total/100:null;}
  function tripUnloadingPayments(t){return unloadingPayments.filter(r=>t._market?!!r.market_trip_id&&!!r.market_vehicle_id&&String(r.market_trip_id)===String(t.id)&&String(r.market_vehicle_id)===String(t.vehicle_id):!!r.trip_id&&!!r.truck_id&&!!r.party_id&&!r.market_trip_id&&String(r.trip_id)===String(t.id)&&String(r.truck_id)===String(t.truck_id)&&String(r.party_id)===String(t.party_id));}
  function tripCharges(t){const tag=k=>note(t.notes,k);const actual=tripUnloadingPayments(t).reduce((a,r)=>a+Math.round((chargeNumber(r.debit)-chargeNumber(r.credit))*100),0)/100;const values={freight:rate(t),detention:chargeNumber(t.detention_charge||tag('LOADING_DETENTION_CHARGE'))+(slabAmount(t)??chargeNumber(tag('UNLOADING_DETENTION_CHARGE'))),labour:chargeNumber(tag('POD_UNLOADING_CHARGE')!==''?tag('POD_UNLOADING_CHARGE'):t.unloading_charge??actual),ngt:chargeNumber(tag('NGT')!==''?tag('NGT'):t.ngt),other:chargeNumber(t.other_charge??tag('OTHER_CHARGE')),incentive:0};for(const k of chargeKeys){const v=tag('BILLING_'+k.toUpperCase());if(v!=='')values[k]=chargeNumber(v);}return values;}
@@ -185,7 +196,7 @@ const partyLabel=p=>[p.party_code,p.name,p.city].filter(Boolean).join(' · ');
   const validQty=quantities.filter(v=>/^\d+(?:\.\d+)?$/.test(v));
   const qty=validQty.length&&validQty.length===quantities.length?String(validQty.reduce((n,v)=>n+Number(v),0)):'—';
   const consignees=unique(docs.map(d=>consigneeDisplay(d['Consignee / Address'])));
-  const sizes=unique(docs.map(d=>d['Vehicle Size']));
+  const sizes=unique(docs.map(d=>billingSize(d['Vehicle Size'])));
   // Display the complete verified LR numbers. Never remove year/month or shorten digits.
   const displayLR=()=>lrs.length?lrs.join(' - '):(t.lr_number||'—');
   const values=k=>unique(docs.map(d=>d[k])).join(' / '); const total=k=>{const a=docs.map(d=>String(d[k]??'').trim());return a.length&&a.every(v=>/^\d+(?:\.\d+)?$/.test(v))?a.reduce((n,v)=>n+Number(v),0):'—';}; return {lrs,dates,qty,consignees,sizes,lrDisplay:displayLR(),vehicle:values('Vehicle Number'),from:values('From'),to:values('To'),invoices:unique(docs.flatMap(d=>String(d['Invoice Number']||d['Invoice No']||'').split(/[,;]+/))).join(', '),weight:total('Weight'),damage:total('Packing Damage Qty'),short:total('Short Qty'),unloading:note(t.notes,'POD_UNLOADING_CHARGE')||(t.unloading_charge??(unloadingAvailable?tripUnloadingPayments(t).reduce((sum,r)=>sum+Math.round((chargeNumber(r.debit)-chargeNumber(r.credit))*100),0)/100:'—'))};
@@ -553,7 +564,7 @@ const p=all.find(x=>String(x.id)===String(selected));
     const savedConsignee=readConsigneeOverride(t.id);
     const consigneeText=savedConsignee!==null&&savedConsignee.trim()!==''?savedConsignee:(consignees.join(' / ')||'');
     const inlineConsignee=`<input type="text" class="w-full min-w-[260px] bg-transparent border-b border-dashed border-slate-300 focus:border-blue-500 outline-none py-1" value="${safe(consigneeText)}" placeholder="Click and type consignee name" title="Click here; select/delete unwanted address. Saved when you leave this field (this browser only)." onchange="window.EktaPartyLedger.saveConsigneeInline('${safe(t.id)}',this.value)" onkeydown="if(event.key==='Enter'){this.blur()}">`;
-     const cells=[select,i+1,tripParty?.party_code||'—',`<button style="color:#175a99;font-weight:bold;text-decoration:underline" onclick="window.EktaPartyLedger.openBillingEntry('${safe(t.id)}')">${safe((t._market?tr?.truck_number:details.vehicle)||tr?.truck_number||'—')}</button>${t._market?` <span style="display:inline-block;background:#ede9fe;color:#6d28d9;border:1px solid #c4b5fd;padding:2px 6px;border-radius:5px;font-size:10px;font-weight:700;vertical-align:middle;white-space:nowrap">MKT</span>`:''}${savedPODRows(t).length>1?` <span style="background:#fde68a;padding:3px 6px;border-radius:4px">${savedPODRows(t).length} POD</span>`:''}`,details.lrDisplay,details.dates.join(', ')||String(t.lr_date||'').slice(0,10),details.qty,details.from||t.loading_point||t.from_location,safe(tripParty?.name||'—'),details.to||t.destination||t.to_location,inlineConsignee,details.invoices,details.sizes.join(' / ')||t.vehicle_category||'—',pod,'—',reportingDate(t)||'—',unloadingDate(t)||'—',`${money(r)} ${billed(t)?'<span class="ml-2 text-slate-500" title="Issued invoice — freight locked">🔒 Locked</span>':`<button class="ml-2 text-blue-600 underline" onclick="window.EktaPartyLedger.editRate('${safe(t.id)}')">Edit</button>`}`,unloadingDays(t),billed(t)?'—':money(tripCharges(t).detention),billingState,`<button class="text-blue-600 underline mr-2" onclick="window.EktaPartyLedger.podAction('${safe(t.id)}','view')">View POD</button><button class="text-emerald-700 underline" onclick="window.EktaPartyLedger.podAction('${safe(t.id)}','download')">Download</button>`,details.weight,`${safe(details.damage)} ${billed(t)?'':`<button class="text-blue-600 underline" onclick="window.EktaPartyLedger.openBillingEntry('${safe(t.id)}')">Edit</button>`}`,details.short,isHaierTrip(t)?money(tripCharges(t).labour):details.unloading];
+     const cells=[select,i+1,tripParty?.party_code||'—',`<button style="color:#175a99;font-weight:bold;text-decoration:underline" onclick="window.EktaPartyLedger.openBillingEntry('${safe(t.id)}')">${safe((t._market?tr?.truck_number:details.vehicle)||tr?.truck_number||'—')}</button>${t._market?` <span style="display:inline-block;background:#ede9fe;color:#6d28d9;border:1px solid #c4b5fd;padding:2px 6px;border-radius:5px;font-size:10px;font-weight:700;vertical-align:middle;white-space:nowrap">MKT</span>`:''}${savedPODRows(t).length>1?` <span style="background:#fde68a;padding:3px 6px;border-radius:4px">${savedPODRows(t).length} POD</span>`:''}`,details.lrDisplay,details.dates.join(', ')||String(t.lr_date||'').slice(0,10),details.qty,details.from||t.loading_point||t.from_location,safe(tripParty?.name||'—'),details.to||t.destination||t.to_location,inlineConsignee,details.invoices,billingSize(details.sizes.join(' / ')||t.vehicle_category)||'—',pod,'—',reportingDate(t)||'—',unloadingDate(t)||'—',`${money(r)} ${billed(t)?'<span class="ml-2 text-slate-500" title="Issued invoice — freight locked">🔒 Locked</span>':`<button class="ml-2 text-blue-600 underline" onclick="window.EktaPartyLedger.editRate('${safe(t.id)}')">Edit</button>`}`,unloadingDays(t),billed(t)?'—':money(tripCharges(t).detention),billingState,`<button class="text-blue-600 underline mr-2" onclick="window.EktaPartyLedger.podAction('${safe(t.id)}','view')">View POD</button><button class="text-emerald-700 underline" onclick="window.EktaPartyLedger.podAction('${safe(t.id)}','download')">Download</button>`,details.weight,`${safe(details.damage)} ${billed(t)?'':`<button class="text-blue-600 underline" onclick="window.EktaPartyLedger.openBillingEntry('${safe(t.id)}')">Edit</button>`}`,details.short,isHaierTrip(t)?money(tripCharges(t).labour):details.unloading];
     if(billing&&!haierLayout){const bills=billingInvoiceCheckOK?(issuedByTrip.get((t._market?'market:':'own:')+t.id)||[]).map(x=>x.invoice):[];cells.push([...new Set(bills.map(x=>x.invoice_no).filter(Boolean))].join(' / '),[...new Set(bills.map(x=>x.invoice_date).filter(Boolean))].join(' / '));}
     if(haierLayout){
      const links=billingInvoiceCheckOK?(issuedByTrip.get((t._market?'market:':'own:')+t.id)||[]):[];
@@ -592,23 +603,25 @@ async function refresh(){if(loading)return;loading=true;detentionReadOK=false;de
  try{const r=await S().rpc('ekta_get_detention_slabs');if(r.error)throw r.error;detentionSlabs=r.data||[];detentionReadOK=true;}catch(e){console.warn('Detention slab read failed',e);}
  // Read-only: derive billed trips from issued invoices and their saved trip lines.
  // Never mark a trip billed from a draft or a missing invoice linkage.
- invoiceTripIds=new Set();manualIssuedPods=new Map();issuedByTrip=new Map();
- const inv=await ledgerReadAll(()=>S().from('ekta_freight_invoices').select('id,invoice_no,invoice_date').eq('status','ISSUED')).then(data=>({data}),error=>({error}));
+ invoiceTripIds=new Set();manualIssuedPods=new Map();issuedByTrip=new Map();issuedHaierLines=[];
+ const inv=await ledgerReadAll(()=>S().from('ekta_freight_invoices').select('id,invoice_no,invoice_date,party_id,party_name').eq('status','ISSUED')).then(data=>({data}),error=>({error}));
  if(inv.error){console.warn('[EKTA LEDGER] Invoice status unavailable:',inv.error);$('ledgerMessage').textContent='Invoice status could not be verified: '+inv.error.message;}
  else {billingInvoiceCheckOK=true;}
  if(!inv.error&&inv.data?.length){
   const ids=inv.data.map(x=>x.id).filter(Boolean);const invoices=new Map(inv.data.map(x=>[String(x.id),x]));
   for(let i=0;i<ids.length;i+=100){
-   const lines=await ledgerReadAll(()=>S().from('ekta_freight_invoice_lines').select('id,invoice_id,trip_id,market_trip_id,manual_pod_id,freight,detention,labour,ngt,other,incentive').in('invoice_id',ids.slice(i,i+100))).then(data=>({data}),error=>({error}));
+   const lines=await ledgerReadAll(()=>S().from('ekta_freight_invoice_lines').select('id,invoice_id,trip_id,market_trip_id,manual_pod_id,lr,truck,freight,detention,labour,ngt,other,incentive').in('invoice_id',ids.slice(i,i+100))).then(data=>({data}),error=>({error}));
    if(lines.error){billingInvoiceCheckOK=false;invoiceTripIds.clear();manualIssuedPods.clear();issuedByTrip.clear();console.warn('[EKTA LEDGER] Invoice lines unavailable:',lines.error);$('ledgerMessage').textContent='Invoice trip mapping could not be verified: '+lines.error.message;break;}
+   for(const line of lines.data||[]){const invoice=invoices.get(String(line.invoice_id));if(invoice&&/\bHAIER\b/i.test(invoice.party_name||'')&&!line.trip_id&&!line.market_trip_id)issuedHaierLines.push({invoice,line});}
    for(const line of lines.data||[])if(line.trip_id||line.market_trip_id){const k=String(line.trip_id||line.market_trip_id);const key=(line.market_trip_id?'market:':'own:')+k;const invoice=invoices.get(String(line.invoice_id));if(invoice){if(!issuedByTrip.has(key))issuedByTrip.set(key,[]);issuedByTrip.get(key).push({invoice,line});}if(line.manual_pod_id)manualIssuedPods.set(k,(manualIssuedPods.get(k)||0)+1);else invoiceTripIds.add(k);}
   }
  }
+ if(billingInvoiceCheckOK){for(const t of trips){const matches=historicalMatches(t,issuedHaierLines);if(!matches.length)continue;const key=(t._market?'market:':'own:')+t.id;issuedByTrip.set(key,[...(issuedByTrip.get(key)||[]),...matches]);invoiceTripIds.add(String(t.id));}}
  render();}catch(e){$('ledgerMessage').textContent='Unable to load: '+e.message;console.error('[EKTA LEDGER]',e);}finally{loading=false;}}
 async function saveOtherCharge(t,amount,remark){
  if(!billingInvoiceCheckOK||invoiceTripIds.has(String(t.id))||!validTrip(t))throw Error('Trip locked or unavailable');
  if(!Number.isFinite(amount)||amount<0||amount>1e9||Math.abs(amount*100-Math.round(amount*100))>0.00001||remark.length>500||(amount>0&&!remark))throw Error('Enter valid Other Charge and remark');
- const links=await S().from('ekta_freight_invoice_lines').select('invoice_id').eq(t._market?'market_trip_id':'trip_id',t.id).limit(1);
+ const links=await S().from('ekta_freight_invoice_lines').select('invoice_id').eq('billing_lock',true).eq(t._market?'market_trip_id':'trip_id',t.id).limit(1);
  if(links.error)throw links.error;if(links.data?.length)throw Error('Existing invoice or draft found. Review that bill first.');
  const table=t._market?'market_trips':'trips';const fresh=await S().from(table).select('notes,party_id,trip_status').eq('id',t.id).single();if(fresh.error)throw fresh.error;
  if(String(fresh.data.party_id)!==String(t.party_id)||norm(fresh.data.trip_status)==='cancelled'||(fresh.data.notes||'')!==(t.notes||''))throw Error('Trip changed; refresh first');
@@ -668,7 +681,7 @@ async function openBillingEntry(id){
     const text=document.createElement('span');text.textContent=row?.invoice_id?(row.invoice_status+' · '+(row.invoice_no||'Draft')):'Unbilled';bar.append(text);
     const btn=document.createElement('button');btn.textContent='Save POD Freight & Charges';btn.style.cssText='background:#17674c;color:white';btn.disabled=!editable;bar.append(btn);card.append(bar);
     const bill=document.createElement('button');bill.textContent=row?.invoice_id?'Open '+(row.invoice_no||'Draft'):'Create Manual Bill';bill.style.cssText='background:#175a99;color:white';bill.disabled=!row?.invoice_id&&(!editable||!ready(t)||!(Number(row?.freight)>0));bar.append(bill);
-    bill.onclick=()=>{if(!window.EktaInvoice?.openManual)return alert('Manual invoice module unavailable');if(row.invoice_id){d.close();window.EktaInvoice.load(row.invoice_id);return;}for(const input of card.querySelectorAll('[data-manual-charge]'))if(Number(input.value)!==Number(row[input.dataset.manualCharge]||0))return alert('Save POD charges first');const r=docs[i].r;const line={trip_id:t.id,manual_pod_id:row.id,truck:r['Vehicle Number']||truck?.truck_number||'',lr:r['LR Number']||'',lr_date:ledgerDate(r['LR Date'])||docs[i].suggestedLRDate||'',qty:r['Quantity']||'',from:r['From']||'',to:r['To']||'',size:r['Vehicle Size']||'',customer_invoice_no:r['Invoice Number']||'',reporting_date:reportingDate(t)||'',unloading_date:unloadingDate(t)||''};for(const k of Object.values(keys))line[k]=Number(row[k]||0);d.close();window.EktaInvoice.openManual({party,lines:[line]});};
+    bill.onclick=()=>{if(!window.EktaInvoice?.openManual)return alert('Manual invoice module unavailable');if(row.invoice_id){d.close();window.EktaInvoice.load(row.invoice_id);return;}for(const input of card.querySelectorAll('[data-manual-charge]'))if(Number(input.value)!==Number(row[input.dataset.manualCharge]||0))return alert('Save POD charges first');const r=docs[i].r;const line={trip_id:t.id,manual_pod_id:row.id,truck:r['Vehicle Number']||truck?.truck_number||'',lr:r['LR Number']||'',lr_date:ledgerDate(r['LR Date'])||docs[i].suggestedLRDate||'',qty:r['Quantity']||'',from:r['From']||'',to:r['To']||'',size:billingSize(r['Vehicle Size']),customer_invoice_no:r['Invoice Number']||'',reporting_date:reportingDate(t)||'',unloading_date:unloadingDate(t)||''};for(const k of Object.values(keys))line[k]=Number(row[k]||0);d.close();window.EktaInvoice.openManual({party,lines:[line]});};
     btn.onclick=async()=>{btn.disabled=true;try{const args={p_trip_id:t.id,p_doc_path:path};for(const input of card.querySelectorAll('[data-manual-charge]')){const v=Number(input.value);if(input.value===''||!Number.isFinite(v)||v<0)throw Error('Enter valid non-negative amounts');args['p_'+input.dataset.manualCharge]=v;}const r=await S().rpc('ekta_save_manual_pod',args);if(r.error)throw r.error;if(!r.data)throw Error('Save not confirmed');d.close();await openBillingEntry(t.id);}catch(e){alert('POD freight save failed: '+e.message);btn.disabled=false;}};
    });
   }catch(e){status.textContent='Manual POD allocation unavailable: '+e.message;}
@@ -704,13 +717,19 @@ function editRate(id){
  saveRate(t,amount,reason.trim());
 }
 async function checkIssuedTripOnServer(tripId){
- const inv=await ledgerReadAll(()=>S().from('ekta_freight_invoices').select('id').eq('status','ISSUED')).then(data=>({data}),error=>({error}));
+ const inv=await ledgerReadAll(()=>S().from('ekta_freight_invoices').select('id,party_id,party_name').eq('status','ISSUED')).then(data=>({data}),error=>({error}));
  if(inv.error)throw Error('Cannot verify issued invoices: '+inv.error.message);
  const ids=(inv.data||[]).map(x=>x.id).filter(Boolean);
  for(let i=0;i<ids.length;i+=100){
   const lines=await S().from('ekta_freight_invoice_lines').select('trip_id,market_trip_id,manual_pod_id').in('invoice_id',ids.slice(i,i+100)).eq(trips.find(t=>String(t.id)===String(tripId))?._market?'market_trip_id':'trip_id',tripId).limit(1);
   if(lines.error)throw Error('Cannot verify invoice lines: '+lines.error.message);
   if(lines.data?.length)return true;
+  const t=trips.find(x=>String(x.id)===String(tripId));
+  if(t&&isHaierTrip(t)){
+   const heads=new Map(inv.data.filter(x=>/\bHAIER\b/i.test(x.party_name||'')).map(x=>[String(x.id),x]));
+   const batch=ids.slice(i,i+100).filter(id=>heads.has(String(id)));
+   if(batch.length){const rows=await ledgerReadAll(()=>S().from('ekta_freight_invoice_lines').select('id,invoice_id,lr,truck').in('invoice_id',batch).is('trip_id',null).is('market_trip_id',null));if(historicalMatches(t,rows.map(line=>({line,invoice:heads.get(String(line.invoice_id))}))).length)return true;}
+  }
  }
  return false;
 }
@@ -762,7 +781,7 @@ async function saveInvoiceDamage(line,qty){
  let q=S().from(t._market?'market_trips':'trips').update({notes}).eq('id',t.id);q=old===null?q.is('notes',null):q.eq('notes',old);const result=await q.select('id,notes').single();if(result.error)throw result.error;if(result.data.notes!==notes)throw Error('POD save not confirmed.');t.notes=notes;render();
 }
 function damageBoxes(v){const q=Number(v||0);if(!Number.isSafeInteger(q)||q<0)throw Error('Verify POD damage box quantity before billing.');return q;}
-function buildDraftLines(p,chosen){const lines=chosen.map(t=>({trip_id:t._market?null:t.id,market_trip_id:t._market?t.id:null,truck:trucks.find(x=>String(x.id)===String(t.truck_id))?.truck_number||'',lr:podSummary(t).lrDisplay,lr_date:podSummary(t).dates.join(', ')||String(t.lr_date||'').slice(0,10),from:podSummary(t).from||t.loading_point||t.from_location||'',to:podSummary(t).to||t.destination||t.to_location||'',qty:podSummary(t).qty==='—'?'':podSummary(t).qty,size:podSummary(t).sizes.join(' / ')||t.vehicle_category||'',reporting_date:reportingDate(t)||null,unloading_date:unloadingDate(t)||null,customer_invoice_no:podSummary(t).invoices||null,freight:rate(t),...(note(t.notes,'BILLING_OTHER')!==''?{other:tripCharges(t).other}:{}),...(slabAmount(t)!==null?{detention:tripCharges(t).detention}:{})}));
+function buildDraftLines(p,chosen){const lines=chosen.map(t=>({trip_id:t._market?null:t.id,market_trip_id:t._market?t.id:null,truck:trucks.find(x=>String(x.id)===String(t.truck_id))?.truck_number||'',lr:podSummary(t).lrDisplay,lr_date:podSummary(t).dates.join(', ')||String(t.lr_date||'').slice(0,10),from:podSummary(t).from||t.loading_point||t.from_location||'',to:podSummary(t).to||t.destination||t.to_location||'',qty:podSummary(t).qty==='—'?'':podSummary(t).qty,size:billingSize(podSummary(t).sizes.join(' / ')||t.vehicle_category),reporting_date:reportingDate(t)||null,unloading_date:unloadingDate(t)||null,customer_invoice_no:podSummary(t).invoices||null,freight:rate(t),...(note(t.notes,'BILLING_OTHER')!==''?{other:tripCharges(t).other}:{}),...(slabAmount(t)!==null?{detention:tripCharges(t).detention}:{})}));
  if(/\bHAIER\b/i.test(String(p.name||'')) || /^315(?:_|$)/.test(String(p.party_code||''))){
   if(!billingInvoiceCheckOK){throw Error('Invoice status could not be verified. Refresh first.');}
   if(!unloadingAvailable&&chosen.some(t=>!note(t.notes,'BILLING_LABOUR')&&!note(t.notes,'POD_UNLOADING_CHARGE')&&t.unloading_charge==null))throw Error('Accounts unloading unavailable. Refresh before billing.');
@@ -775,7 +794,7 @@ function buildDraftLines(p,chosen){const lines=chosen.map(t=>({trip_id:t._market
     const doc=docs[j],lr=String(doc['LR Number']||'').trim(),qty=String(doc['Quantity']??'').trim(),date=ledgerDate(doc['LR Date'])||ledgerDate(base.lr_date);
     if(!lr||/\s+-\s+|[,;]/.test(lr)||!expected.includes(lr)||!/^\d+(?:\.\d+)?$/.test(qty)||Number(qty)<=0||!date){throw Error('Verify individual LR number, quantity and YYYY-MM-DD LR date for '+base.truck+' / '+lr);}
     const damage=String(doc['Packing Damage Qty']??'').trim();
-    split.push({...base,detention:j===0?base.detention:0,labour:j===0?base.labour:0,ngt:j===0?base.ngt:0,incentive:j===0?base.other+base.incentive:0,other:-150*damageBoxes(damage),lr,qty:Number(qty),lr_date:date,truck:t._market?base.truck:(doc['Vehicle Number']||base.truck),from:doc['From']||base.from,to:doc['To']||base.to,size:doc['Vehicle Size']||base.size,customer_invoice_no:doc['Invoice Number']||doc['Invoice No']||null,freight:j===0?base.freight:0.01});
+    split.push({...base,detention:j===0?base.detention:0,labour:j===0?base.labour:0,ngt:j===0?base.ngt:0,incentive:j===0?base.other+base.incentive:0,other:-150*damageBoxes(damage),lr,qty:Number(qty),lr_date:date,truck:t._market?base.truck:(doc['Vehicle Number']||base.truck),from:doc['From']||base.from,to:doc['To']||base.to,size:billingSize(doc['Vehicle Size']||base.size),customer_invoice_no:doc['Invoice Number']||doc['Invoice No']||null,freight:j===0?base.freight:0.01});
    }
   }
   return split;
