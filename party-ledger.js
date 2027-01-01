@@ -348,25 +348,7 @@ function setType(t){type=t;selected=null;selectedTrips.clear();statusFilter='all
   document.body.append(d);let kind='advance',exportRows=[];const get=k=>d.querySelector('[data-'+k+']');
 
 // Keyboard scrolling for the active sheet; never intercept editing or modal controls.
-function installSheetArrows(container, scope, modal) {
- if (!container || !scope) return;
- container.tabIndex=0;
- container.setAttribute('aria-label','Working sheet: use arrow keys to scroll');
- container.addEventListener('pointerdown',e=>{
-  if(!e.target.closest('input,textarea,select,button,a,[contenteditable]')) container.focus({preventScroll:true});
- });
- scope.addEventListener('keydown',e=>{
-  if(e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;
-  if(e.target.closest?.('input,textarea,select,button,a,[contenteditable],[role="textbox"],[role="combobox"]'))return;
-  if(!modal && document.querySelector('dialog[open]'))return;
-  if(!container.isConnected||!container.getClientRects().length)return;
-  const x=e.key==='ArrowLeft'?-100:e.key==='ArrowRight'?100:0;
-  const y=e.key==='ArrowUp'?-48:e.key==='ArrowDown'?48:0;
-  if(x && container.scrollWidth<=container.clientWidth)return;
-  if(y && container.scrollHeight<=container.clientHeight)return;
-  e.preventDefault();container.scrollBy({left:x,top:y,behavior:'instant'});
- });
-}
+
 
   installSheetArrows(get('report'),d,true);
   const base=['SN','Trip / Entry No.','Program / Entry Date','Loading Date','Vehicle','From','To','Freight'];
@@ -466,8 +448,71 @@ function openPartyTrips(row){
  async function reload(){q('refresh').disabled=true;try{await refresh();if(d.isConnected)draw();}finally{q('refresh').disabled=false;}}
  q('close').onclick=()=>d.close();q('refresh').onclick=reload;for(const k of ['vehicle','lr','status'])q(k).oninput=draw;d.onclose=()=>d.remove();document.body.append(d);draw();d.showModal();
 }
+
+function installSheetArrows(container, scope, modal) {
+ if (!container || !scope) return;
+ container.tabIndex=0;
+ container.setAttribute('aria-label','Working sheet: use arrow keys to scroll');
+ container.addEventListener('pointerdown',e=>{
+  if(!e.target.closest('input,textarea,select,button,a,[contenteditable]')) container.focus({preventScroll:true});
+ });
+ scope.addEventListener('keydown',e=>{
+  if(e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;
+  if(e.target.closest?.('input,textarea,select,button,a,[contenteditable],[role="textbox"],[role="combobox"]'))return;
+  if(!modal && document.querySelector('dialog[open]'))return;
+  if(!container.isConnected||!container.getClientRects().length)return;
+  const x=e.key==='ArrowLeft'?-100:e.key==='ArrowRight'?100:0;
+  const y=e.key==='ArrowUp'?-48:e.key==='ArrowDown'?48:0;
+  if(x && container.scrollWidth<=container.clientWidth)return;
+  if(y && container.scrollHeight<=container.clientHeight)return;
+  e.preventDefault();container.scrollBy({left:x,top:y,behavior:'instant'});
+ });
+}
+
+// Read-only report: snapshot the actual rendered worksheet, including offscreen columns.
+const columnFilters=new Map();
+const chargeColumns={'Detain ₹':'detention','Detention ₹':'detention','Unloading ₹':'unloading','Unloading Charge':'unloading','Box Damage Qty':'damage','Packing Damage Qty':'damage','Short Qty':'short'};
+function reportCellNumber(cell){const c=cell.cloneNode(true);c.querySelectorAll('button').forEach(b=>b.remove());const s=c.textContent.trim().replace(/[₹,\s]/g,'');return s!==''&&Number.isFinite(Number(s))?Number(s):null;}
+function clearColumnFilters(){columnFilters.clear();render();}
+function installColumnFilters(ts,statusTs){
+ if(!window.EKTA_BILLING_STANDALONE)return;
+ const head=$('ledgerTripHead'),body=$('ledgerTripRows');if(!head||!body)return;
+ const cols=[];head.querySelectorAll('th').forEach((th,i)=>{const label=th.textContent.trim(),key=chargeColumns[label];if(!key)return;cols.push({i,key});const b=document.createElement('button');b.type='button';b.className='billing-column-filter';b.textContent='▼';b.title='Filter '+label;b.setAttribute('aria-label',b.title);b.classList.toggle('active',columnFilters.has(key));th.append(' ',b);b.onclick=e=>{e.stopPropagation();document.getElementById('billingColumnMenu')?.remove();const m=document.createElement('div');m.id='billingColumnMenu';m.setAttribute('role','group');m.setAttribute('aria-label',label+' filter');for(const [value,text] of [['all','All vehicles'],['nonzero','With value'],['zero','Zero / blank']]){const opt=document.createElement('button');opt.type='button';opt.textContent=((columnFilters.get(key)||'all')===value?'✓  ':'')+text;opt.onclick=()=>{if(value==='all')columnFilters.delete(key);else columnFilters.set(key,value);m.remove();render();};m.append(opt);}document.body.append(m);const r=b.getBoundingClientRect();m.style.left=Math.max(4,Math.min(r.left,innerWidth-m.offsetWidth-4))+'px';m.style.top=Math.max(4,Math.min(r.bottom+3,innerHeight-m.offsetHeight-4))+'px';};});
+ let count=0;Array.from(body.rows).forEach((row,i)=>{if(row.cells.length!==head.querySelectorAll('th').length)return;const show=cols.every(({i,key})=>{const mode=columnFilters.get(key),n=reportCellNumber(row.cells[i]);return !mode||(mode==='nonzero'?n!==null&&n!==0:n===null||n===0);});row.hidden=!show;if(!show){selectedTrips.delete(String(ts[i]?.id));const cb=row.querySelector('input[type=checkbox]');if(cb)cb.checked=false;}else{count++;row.cells[1].textContent=count;}});
+ if($('ledgerStatementCount'))$('ledgerStatementCount').textContent=`${count} of ${statusTs.length} trips`;
+}
+document.addEventListener('click',e=>{if(!e.target.closest('#billingColumnMenu,.billing-column-filter'))$('billingColumnMenu')?.remove();});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')$('billingColumnMenu')?.remove();});
+
+function openBillingReport(directAction){
+ directAction=['excel','print'].includes(directAction)?directAction:null;
+ if(!billingInvoiceCheckOK||(!selected&&!summarySelection))return alert('Select a billing party and wait for invoice status to load.');
+ const kind=directAction?'all':$('billingReportType').value, label=directAction?'Working Sheet':$('billingReportType').selectedOptions[0].textContent;
+ const headers=Array.from($('ledgerTripHead').querySelectorAll('th'),x=>{const c=x.cloneNode(true);c.querySelectorAll('button').forEach(b=>b.remove());return c.textContent.trim();});
+ const aliases={unloading:['Unloading ₹','Unloading Charge'],detention:['Detain ₹','Detention ₹'],damage:['Box Damage Qty','Packing Damage Qty'],short:['Short Qty']};
+ const index=kind==='all'?-1:headers.findIndex(x=>aliases[kind]?.includes(x));
+ if(kind!=='all'&&index<0)return alert('Report column unavailable.');
+ const cellText=td=>{const copy=td.cloneNode(true);for(const input of copy.querySelectorAll('input')){const original=td.querySelector('input');input.replaceWith(document.createTextNode(input.type==='checkbox'?(original.checked?'Yes':'No'):original.value));}for(const b of copy.querySelectorAll('button')){if(/^(Edit|Enter Rate)$/i.test(b.textContent.trim()))b.remove();else b.replaceWith(document.createTextNode(b.textContent+' '));}return copy.textContent.trim().replace(/\s+/g,' ');};
+ const rows=Array.from($('ledgerTripRows').rows).filter(r=>!r.hidden&&r.cells.length===headers.length).map(r=>Array.from(r.cells,cellText)).filter(r=>index<0||Number(r[index].replace(/[₹,\s]/g,''))>0);
+ const title=$('ledgerPartyHeading').textContent+' · '+label;
+ const scope=($('ektaWorksheetBillingTabs')?.querySelector('[aria-pressed=true]')?.textContent||'Current view')+' · LR '+($('billingDateFrom')?.value||'Any')+' to '+($('billingDateTo')?.value||'Any');
+ const table='<table><thead><tr>'+headers.map(x=>'<th>'+safe(x)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+safe(x)+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+ const total=index<0?'': ' · Total: '+(kind==='damage'||kind==='short'?rows.reduce((s,r)=>s+Number(r[index].replace(/[₹,\s]/g,'')),0):money(rows.reduce((s,r)=>s+Number(r[index].replace(/[₹,\s]/g,'')),0)));
+ const exportExcel=()=>{const csv=[headers,...rows].map(r=>r.map(v=>'"'+String(/^[\s]*[=+\-@\t\r]/.test(v)?"'"+v:v).replace(/"/g,'""')+'"').join(',')).join('\r\n');const url=URL.createObjectURL(new Blob(['\ufeff',csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='Billing_'+kind+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+ const exportPrint=()=>{const w=window.open('','_blank');if(!w)return alert('Allow pop-ups for PDF.');w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${safe(title)}</title><style>@page{size:A3 landscape;margin:7mm}body{font:10px Arial}table{width:100%;border-collapse:collapse;table-layout:fixed}td,th{border:1px solid #777;padding:2px;font-size:7px;overflow-wrap:anywhere;word-break:break-word}th{background:#e2e8f0}thead{display:table-header-group}tr{break-inside:avoid}</style></head><body><h2>${safe(title)}</h2><p>${safe(scope)} · ${rows.length} trips${safe(total)}</p>${table}</body></html>`);w.document.close();w.focus();w.print();};
+ if(directAction){if(!rows.length)return alert('No matching trips to export.');return directAction==='excel'?exportExcel():exportPrint();}
+ const d=document.createElement('dialog');d.style.cssText='position:fixed;inset:0 0 0 auto;margin:0;width:min(1100px,96vw);max-width:96vw;height:100dvh;max-height:100dvh;background:white;border:0;box-shadow:-8px 0 35px #0003;padding:0;color:#173653';
+ d.innerHTML=`<style>.ekta-report::backdrop{background:#0f172a55}.ekta-report table{border-collapse:collapse;white-space:nowrap;font-size:12px}.ekta-report td,.ekta-report th{border:1px solid #dbe3eb;padding:7px}.ekta-report th{position:sticky;top:0;background:#176579;color:white}.ekta-report tr:nth-child(even){background:#f1f5f9}.ekta-report button{padding:6px 10px;border-radius:5px;font-weight:700;font-size:12px}</style><div style="background:#16364e;color:white;padding:12px;display:flex;justify-content:space-between;align-items:center"><b>${safe(title)}</b><button data-close aria-label="Close">×</button></div><div style="padding:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button data-excel style="background:#15803d;color:white">Export Excel (CSV)</button><button data-pdf style="background:#b91c1c;color:white">Export PDF / Print</button><span>${rows.length} trips${safe(total)}</span></div><p style="padding:0 10px 8px;font-size:12px">${safe(scope)} · Current worksheet values; blank or unavailable charges excluded from charge filters.</p><div data-scroll style="overflow:auto;height:calc(100dvh - 125px)">${rows.length?table:'No matching trips.'}</div>`;
+ d.className='ekta-report';document.body.append(d);d.onclose=()=>d.remove();d.querySelector('[data-close]').onclick=()=>d.close();
+ d.querySelector('[data-excel]').disabled=!rows.length;d.querySelector('[data-pdf]').disabled=!rows.length;
+ d.querySelector('[data-excel]').onclick=exportExcel;
+ d.querySelector('[data-pdf]').onclick=exportPrint;
+ installSheetArrows(d.querySelector('[data-scroll]'),d,true);d.showModal();
+}
+
 function render(){
  if(!$('ektaLedgerPage'))return;
+ $('billingColumnMenu')?.remove();
  podRowsCache=new WeakMap();
  ensureLedgerSummaryUI();
  modernFilters();
@@ -581,7 +626,9 @@ const p=all.find(x=>String(x.id)===String(selected));
     }
     return `<tr class="border-t hover:bg-blue-50/40" title="Trip ${safe(t.trip_number)}">${cells.map((v,j)=>`<td class="p-2 border-r border-slate-100">${j===0||j===3||j===8||j===10||j===17||j===21||j===23?v:val(v)}</td>`).join('')}</tr>`;
   }).join(''):`<tr><td colspan="${haierLayout?haierHeaders.length:billing?28:9}" class="p-5 text-center text-slate-500">No loaded trips for this party.</td></tr>`;
+installColumnFilters(ts,statusTs);
 $('ledgerMessage').textContent=`${type==='Billing Client'?'Billing Parties':'Transporters'}: ${all.length} records · ${matching.length} visible${rateTableReady?'':' · ⚠ Billing rate overrides unavailable'}${unloadingAvailable?' · Unloading: '+unloadingPayments.length+' payments loaded':' · ⚠ Accounts unloading unavailable'}${billingRateError?' · Rate Master read failed: '+billingRateError:!billingInvoiceCheckOK?' · Automatic rate paused: invoice status unavailable':' · Rate Master: '+billingRateMaster.length+' rates loaded'}`;
+ if($('billingReportView')){$('billingReportView').disabled=summaryMode||!billing||!billingInvoiceCheckOK;}
  $('ledgerSelection').textContent=`${selectedTrips.size} selected · ${money(ts.filter(t=>selectedTrips.has(String(t.id))).reduce((s,t)=>s+rate(t),0))}`;
 }
 async function refresh(){if(loading)return;loading=true;detentionReadOK=false;detentionSlabs=[];billingRateMaster=[];billingInvoiceCheckOK=false;billingRateError='';$('ledgerMessage').textContent='Loading live Supabase records...';try{if(!S()?.from)throw Error('Supabase client unavailable');const rateRead=ledgerReadAll(()=>S().from('party_rate_list').select('*')).then(data=>({data}),error=>({error}));const [a,b,c,d,e]=await Promise.all([ledgerReadAll(()=>S().from('parties').select('*')).then(data=>({data})),ledgerReadAll(()=>S().from('trips').select('*')).then(data=>({data})),ledgerReadAll(()=>S().from('trucks').select('id,truck_number')).then(data=>({data})),S().from('party_trip_billing_rates').select('trip_id,freight_amount,reason,updated_at'),S().from('party_haier_route_verifications').select('trip_id,route_category')]);for(const r of [a,b,c])if(r.error)throw r.error;parties=a.data||[];trips=b.data||[];trucks=c.data||[];const [mt,mv]=await Promise.all([ledgerReadAll(()=>S().from('market_trips').select('*')),ledgerReadAll(()=>S().from('market_vehicles').select('id,truck_number,vehicle_type'))]);const marketVehicles=new Map(mv.map(v=>[v.id,v]));for(const m of mt){if(!m.party_id||norm(m.trip_status)==='cancelled')continue;const v=marketVehicles.get(m.vehicle_id);if(!v)continue;const key='market:'+v.id; if(!trucks.some(x=>x.id===key))trucks.push({id:key,truck_number:v.truck_number});trips.push({...m,_market:true,truck_id:key,vehicle_category:v.vehicle_type,freight_amount:m.customer_freight});}rateTableReady=!d.error;haierVerificationAvailable=!e.error;haierVerified={};if(!e.error)for(const x of e.data||[])if(['haier','other'].includes(x.route_category))haierVerified[String(x.trip_id)]=x.route_category;else console.warn('[HAIER verification] Unknown category',x);if(e.error)console.warn('[HAIER verification] SQL setup or read permission required:',e.error);overrides={};if(!d.error)for(const x of d.data||[])overrides[x.trip_id]=x;
@@ -876,7 +923,7 @@ function invoiceHistoryScope(){if(!window.EKTA_BILLING_STANDALONE||!summarySelec
   }
   document.body.append(d);d.onclose=()=>d.remove();get('close').onclick=()=>d.close();['from','to','search'].forEach(k=>get(k).oninput=draw);draw();d.showModal();
  }
- window.EktaPartyLedger={draftCandidates,haierLRBuild:"HAIER-COMBINED-5",openDailyEntry,saveInvoiceDamage,invoiceHistoryScope,open,close,refresh,render,backToSummary,selectSummary,chooseBillingUnit,confirmHaierRoute,saveConsigneeInline,setType,select,searchInput,searchKey,filter,setStatementSearch,podAction,closePODOverlay,openBillingEntry,editRate,toggle,preview};
+ window.EktaPartyLedger={clearColumnFilters,openBillingReport,draftCandidates,haierLRBuild:"HAIER-COMBINED-5",openDailyEntry,saveInvoiceDamage,invoiceHistoryScope,open,close,refresh,render,backToSummary,selectSummary,chooseBillingUnit,confirmHaierRoute,saveConsigneeInline,setType,select,searchInput,searchKey,filter,setStatementSearch,podAction,closePODOverlay,openBillingEntry,editRate,toggle,preview};
 if(window.EKTA_BILLING_STANDALONE){
  document.addEventListener('DOMContentLoaded',async()=>{
   const params=new URLSearchParams(location.search);
