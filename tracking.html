@@ -2880,20 +2880,36 @@
    <div class="et-dm-split"><div class="field"><label>Mobile Number (10 digits)</label><input id="etAssignPhone" type="tel" maxlength="10" required oninput="window.EktaTracking.quickDriverPhoneChanged()" placeholder="Search existing / new driver"></div>
    <div class="field"><label>Driver Name</label><input id="etAssignName" required placeholder="Driver name"></div>
    <div class="field"><label>Licence Number (for new driver)</label><input id="etAssignLicense" placeholder="DL number"></div>
-   <div class="field"><label>Effective Date &amp; Time (local, editable)</label><input id="etAssignTime" type="datetime-local" required></div></div>
+   <div class="field"><label>Joining Date &amp; Time (IST) *</label><input id="etAssignTime" type="datetime-local" required></div></div>
    <div id="etAssignDriverPreview" class="notice" style="margin-top:9px">Enter a mobile number to check Driver Master.</div>
   </div>
   <div class="notice" id="etAssignHint">New driver code will be generated from the same Driver Master sequence.</div>
   <div class="et-footer et-dm-actions"><button type="button" class="btn" onclick="window.EktaTracking.closeModal('etAssignDriverModal')">Cancel</button><button type="submit" class="btn green" id="etAssignSaveBtn">Save &amp; Assign Driver</button></div>
  </form></div></div>
+<style>
+#etDriverActionModal:not([data-mode="choose"]) .box{width:min(460px,calc(100vw - 24px))!important}
+#etDriverActionModal:not([data-mode="choose"]) .et-dm-head{background:linear-gradient(120deg,#173c59,#176b89);padding:15px 18px}
+#etDriverActionModal:not([data-mode="choose"]) .mb{padding:16px!important}
+#etDriverActionModal:not([data-mode="choose"]) .et-dm-section{border:0;padding:0;margin:0 0 12px}
+#etDriverActionModal:not([data-mode="choose"]) .et-dm-actions{position:static;box-shadow:none;padding:10px 0 0}
+#etDriverActionModal .et-exit-options{display:grid;gap:8px;margin-top:6px}
+#etDriverActionModal .et-exit-options label{display:flex;align-items:center;gap:10px;padding:12px;border-radius:10px;border:1px solid;cursor:pointer;margin:0;font-size:13px}
+#etDriverActionModal .et-exit-options input{width:18px!important;height:18px!important;flex:none;accent-color:currentColor;margin:0}
+#etDriverActionModal .et-exit-options small{display:block;font-size:12px;margin-top:3px;font-weight:500}
+#etDriverActionModal .et-exit-normal{background:#eaf8ef;color:#166534;border-color:#9bd6ad!important}
+#etDriverActionModal .et-exit-left{background:#fff0f0;color:#a82424;border-color:#efb0b0!important}
+#etDriverActionModal .et-exit-options label:has(input:checked){outline:2px solid currentColor;outline-offset:-2px}
+#etDriverActionModal .et-compact-choice{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0}
+#etDriverActionModal[data-mode="choose"] #etDriverRemovalFields,#etDriverActionModal[data-mode="choose"] #etDriverNewFields,#etDriverActionModal[data-mode="choose"] #etDriverRemoveBtn,#etDriverActionModal[data-mode="choose"] #etDriverChangeBtn,#etDriverActionModal[data-mode="remove"] #etDriverNewFields,#etDriverActionModal[data-mode="remove"] #etDriverChangeBtn,#etDriverActionModal[data-mode="change"] #etDriverRemoveBtn,#etDriverActionModal:not([data-mode="choose"]) #etDriverModeChoice{display:none!important}
+</style>
 <div class="modal" id="etDriverActionModal" style="z-index:100520"><div class="box">
- <div class="et-dm-head"><div><b>Change / Remove Driver</b><small>Update the driver assigned to this vehicle</small></div><button type="button" class="x" onclick="window.EktaTracking.closeModal('etDriverActionModal')">×</button></div>
+ <div class="et-dm-head"><div><b id="etDriverCompactTitle">Driver Action</b><small id="etDriverCompactSubtitle"></small></div><button type="button" class="x" onclick="window.EktaTracking.closeModal('etDriverActionModal')">×</button></div>
  <div class="mb"><input type="hidden" id="etDriverActionTruckId">
-  <div class="et-dm-copybar"><button type="button" class="btn et-dm-copybtn" id="etDriverCopyBtn" onclick="window.EktaTracking.copyCurrentDriverDetails()">▢ Copy Details</button><span id="etDriverCopyFeedback" role="status" aria-live="polite"></span></div>
+  <div id="etDriverLegacyDetails" style="display:none"><div class="et-dm-copybar"><button type="button" class="btn et-dm-copybtn" id="etDriverCopyBtn" onclick="window.EktaTracking.copyCurrentDriverDetails()">▢ Copy Details</button><span id="etDriverCopyFeedback" role="status" aria-live="polite"></span></div>
   <div class="et-dm-profile" id="etDriverActionProfile"></div><div id="etDriverActionRequests" style="display:none"></div><div id="etDriverActionInfo" style="display:none"></div>
-  <div id="etDriverPartyShare" class="et-wa-grid" hidden></div>
-  <div class="field" style="margin-bottom:12px"><label>Effective Date &amp; Time (editable, local time)</label><input id="etDriverActionTime" type="datetime-local"></div>
-  <div class="et-dm-section"><h4>New Driver</h4>
+  <div id="etDriverPartyShare" class="et-wa-grid" hidden></div></div>
+  <div id="etDriverModeChoice" class="et-compact-choice"><button type="button" class="btn red" onclick="window.EktaTracking.setDriverActionMode('remove')">− Remove Driver</button><button type="button" class="btn green" onclick="window.EktaTracking.setDriverActionMode('change')">↻ Change Driver</button></div><div class="et-dm-section" id="etDriverRemovalFields"><div><div class="field"><label for="etDriverActionTime">Removal Date &amp; Time (IST) *</label><input id="etDriverActionTime" type="datetime-local" required></div><div class="field"><label for="etDriverExitReason">Removal Reason *</label><input type="hidden" id="etDriverExitReason"><div class="et-exit-options"><label class="et-exit-normal"><input type="radio" name="etExitChoice" value="NORMAL_REMOVAL" onchange="document.getElementById('etDriverExitReason').value=this.value"><span><b>Normal Removal</b><small>ड्राइवर को उतारा गया</small></span></label><label class="et-exit-left"><input type="radio" name="etExitChoice" value="LEFT_EN_ROUTE" onchange="document.getElementById('etDriverExitReason').value=this.value"><span><b>Driver Absconded</b><small>ड्राइवर रास्ते में गाड़ी छोड़कर भाग गया</small></span></label></div></div></div><div class="field"><label for="etDriverExitRemark">Remark (optional)</label><input id="etDriverExitRemark" maxlength="250" placeholder="Additional details"></div></div>
+  <div class="et-dm-section" id="etDriverNewFields"><h4>New Driver</h4><div class="field"><label for="etDriverJoinTime">New Driver Joining Date &amp; Time (IST) *</label><input id="etDriverJoinTime" type="datetime-local"></div>
    <div class="field"><label>Choose an available Driver from Driver Master</label><select id="etDriverActionNew" onchange="window.EktaTracking.previewNewDriver()"><option value="">Select available driver</option></select></div>
    <div id="etDriverActionPreview" style="margin:10px 0"></div>
    <button type="button" class="btn" onclick="window.EktaTracking.toggleNewDriverForm()">+ Add New Driver</button>
@@ -2903,8 +2919,8 @@
     <button type="button" class="btn primary" id="etDriverCreateBtn" onclick="window.EktaTracking.createDriverForChange()">Save to Driver Master &amp; Select</button>
    </div>
   </div>
-  <div class="notice">Remove keeps the Driver Master Active. Change preserves previous assignment history. Historical trips are not modified.</div>
-  <div class="et-footer et-dm-actions"><button type="button" class="btn" onclick="window.EktaTracking.closeModal('etDriverActionModal')">Cancel</button><button type="button" class="btn red" id="etDriverRemoveBtn" onclick="window.EktaTracking.saveDriverAction('remove')">Remove Driver</button><button type="button" class="btn green" id="etDriverChangeBtn" onclick="window.EktaTracking.saveDriverAction('change')">Change Driver</button></div>
+  
+  <div class="et-footer et-dm-actions"><button type="button" class="btn" onclick="window.EktaTracking.closeModal('etDriverActionModal')">Cancel</button><button type="button" class="btn red" id="etDriverRemoveBtn" onclick="window.EktaTracking.saveDriverAction('remove')">Confirm Remove</button><button type="button" class="btn green" id="etDriverChangeBtn" onclick="window.EktaTracking.saveDriverAction('change')">Confirm Change</button></div>
  </div></div></div>
 
 <!-- MARKET / HIRED VEHICLES — independent full-page workspace; no DB writes in this phase -->

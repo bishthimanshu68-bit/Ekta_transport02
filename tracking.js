@@ -957,7 +957,7 @@ function renderDriverRequestsInModal(truckId){
 function openDriverRequestsForTruck(truckId){
  const t=truck(truckId);if(!t)return;
  if(activeDriver(truckId)){
-  openDriverAction(truckId);
+  openDriverAction(truckId,"requests");
   $("etDriverActionRequests")?.scrollIntoView({block:"nearest",behavior:"smooth"});
  }else{
   // Trucks without assigned drivers still have actionable requests in the existing notification strip.
@@ -2902,7 +2902,7 @@ function openFastagDriverAction(truckId,action){
   return;
  }
  if(!hasDriver)return alertUser("No active driver. Use Assign Driver.");
- openDriverAction(truckId);
+ openDriverAction(truckId,action);
  etAttachFastagDriverModal("etDriverActionModal");
  if(action==="remove"){
   const selector=$("etDriverActionNew");if(selector)selector.value="";
@@ -5113,7 +5113,7 @@ function openAssignDriver(truckId){
  const t=truck(truckId);if(!t)return alertUser("Truck not found.");
  if(activeAssignment(truckId))return alertUser("This truck already has an active driver.");
  $("etAssignTruckId").value=t.id;$("etAssignTruckNumber").value=t.truck_number||"";
- $("etAssignPhone").value="";$("etAssignName").value="";$("etAssignName").readOnly=false;$("etAssignLicense").value="";$("etAssignLicense").readOnly=false;$("etAssignTime").value=driverLocalNow();$("etAssignTruckNumberDisplay").textContent="🚚 "+(t.truck_number||"");$("etAssignDriverPreview").textContent="Enter a mobile number to check Driver Master.";
+ $("etAssignPhone").value="";$("etAssignName").value="";$("etAssignName").readOnly=false;$("etAssignLicense").value="";$("etAssignLicense").readOnly=false;$("etAssignTime").value="";$("etAssignTruckNumberDisplay").textContent="🚚 "+(t.truck_number||"");$("etAssignDriverPreview").textContent="Enter a mobile number to check Driver Master.";
  $("etAssignHint").textContent="Existing mobile number will reuse the Driver Master record. New drivers receive the next DRV code.";
  $("etAssignDriverModal").classList.add("show");$("etAssignPhone").focus();
 }
@@ -5124,7 +5124,7 @@ function nextQuickDriverCode(list){
 async function saveQuickDriverAssignment(e){
  e?.preventDefault();
  const truckId=clean($("etAssignTruckId")?.value),name=clean($("etAssignName")?.value),phone=clean($("etAssignPhone")?.value),license=clean($("etAssignLicense")?.value);
- const localTime=clean($("etAssignTime")?.value);const when=new Date(localTime);if(!localTime||!Number.isFinite(when.getTime())||when.getTime()>Date.now()+60000)return alertUser("Enter a valid effective date/time (not in the future).");
+ const localTime=clean($("etAssignTime")?.value);const when=new Date(localTime+"+05:30");if(!localTime||!Number.isFinite(when.getTime())||when.getTime()>Date.now()+60000)return alertUser("Enter a valid effective date/time (not in the future).");
  if(!truck(truckId))return false;
  if(!/^\d{10}$/.test(phone)){alertUser("Enter a valid 10-digit mobile number.");return false;}
  if(!name){alertUser("Enter driver name.");return false;}
@@ -5169,7 +5169,7 @@ function driverLocalNow(){
 function driverActionTime(){
  const value=clean($("etDriverActionTime")?.value);
  if(!value)throw new Error("Select the assignment date and time.");
- const d=new Date(value);
+ const d=new Date(value+"+05:30");
  if(!Number.isFinite(d.getTime()))throw new Error("Invalid date and time.");
  if(d.getTime()>Date.now()+60000)throw new Error("Future date/time is not allowed.");
  return {iso:d.toISOString(),date:value.slice(0,10)};
@@ -5230,15 +5230,25 @@ async function etRenderPartyShare(truckId){
 
 function etDriverWaPhone(v){return etWhatsAppNumber(v);}
 function etDriverWaLink(phone,message=""){return "https://wa.me/"+phone+(message?"?text="+encodeURIComponent(message):"");}
-function openDriverAction(truckId){
+function setDriverActionMode(mode){
+ const modal=$("etDriverActionModal");if(!["choose","remove","change","requests"].includes(mode))return;
+ modal.dataset.mode=mode==="requests"?"choose":mode;
+ $("etDriverLegacyDetails").style.display=(mode==="requests"||mode==="choose")?"block":"none";
+ $("etDriverCompactTitle").textContent=mode==="remove"?"REMOVE DRIVER":mode==="change"?"CHANGE DRIVER":"Change / Remove Driver";
+ $("etDriverCompactSubtitle").textContent=modal.dataset.mode==="choose"?"Update the driver assigned to this vehicle":$("etDriverActionInfo").textContent;
+ modal.querySelector(".box").scrollTop=0;
+ if(mode==="remove"||mode==="change")$("etDriverActionTime").focus();
+}
+function openDriverAction(truckId,mode="choose"){
  const t=truck(truckId),a=activeAssignment(truckId),d=a?driver(a.driver_id):null;
  if(!t||!a||!d)return alertUser("No active assignment found. Refresh Tracking.");
  $("etDriverActionTruckId").value=t.id;
  $("etDriverActionInfo").textContent=`${t.truck_number} — ${d.name} (${d.driver_code||""})`;$("etDriverActionProfile").innerHTML=driverProfileMarkup(d,t.truck_number);$("etDriverActionCreate").classList.remove("show");$("etDriverActionPreview").innerHTML="";
- $("etDriverActionTime").value=driverLocalNow();if($("etDriverCopyFeedback"))$("etDriverCopyFeedback").textContent="";
+ $("etDriverActionTime").value="";$("etDriverJoinTime").value="";$("etDriverExitReason").value="";$("etDriverExitRemark").value="";$("etDriverActionModal").dataset.assignmentId=String(a.id);if($("etDriverCopyFeedback"))$("etDriverCopyFeedback").textContent="";
  const options=drivers.filter(x=>clean(x.status).toLowerCase()==="active"&&String(x.id)!==String(d.id)&&!assignments.some(a=>String(a.driver_id)===String(x.id)&&clean(a.status).toLowerCase()==="active"));
  $("etDriverActionNew").innerHTML='<option value="">Select available driver</option>'+options.map(x=>`<option value="${esc(x.id)}">${esc(x.driver_code||"")} — ${esc(x.name)} (${esc(x.phone||"")})</option>`).join("");
  etRenderPartyShare(truckId);
+ $("etDriverCompactSubtitle").textContent=`${t.truck_number} · ${d.name}`;document.querySelectorAll("#etDriverActionModal input[name=etExitChoice]").forEach(x=>x.checked=false);setDriverActionMode(mode);
  renderDriverRequestsInModal(truckId);$("etDriverActionModal").classList.add("show");loadTrackingDriverPhotos().then(()=>{if($("etDriverActionModal")?.classList.contains("show"))$("etDriverActionProfile").innerHTML=driverProfileMarkup(d,t.truck_number)});
 }
 async function saveDriverAction(mode){
@@ -5249,29 +5259,34 @@ async function saveDriverAction(mode){
  let when;try{when=driverActionTime()}catch(e){return alertUser(e.message)}
  const newId=clean($("etDriverActionNew")?.value);
  if(mode==="change"&&!newId)return alertUser("Choose the new driver.");
- if(!window.confirm(`${mode==="remove"?"Remove driver from":"Change driver on"} ${t.truck_number}?\nDate/time: ${$("etDriverActionTime").value.replace("T"," ")}`))return;
+ const reason=clean($("etDriverExitReason").value),remark=clean($("etDriverExitRemark").value);
+ if(!["NORMAL_REMOVAL","LEFT_EN_ROUTE"].includes(reason))return alertUser("Select the removal reason.");
+ const joinValue=clean($("etDriverJoinTime").value),join=new Date(joinValue+"+05:30");
+ if(mode==="change"&&(!joinValue||!Number.isFinite(+join)||+join<Date.parse(when.iso)||+join>Date.now()+60000))return alertUser("Enter new driver joining date/time, at or after removal and not in the future.");
+ if(!window.confirm(`${mode==="remove"?"Remove driver from":"Change driver on"} ${t.truck_number}?\nRemoval (IST): ${$("etDriverActionTime").value.replace("T"," ")}\nReason: ${reason==="NORMAL_REMOVAL"?"Normal removal":"Driver left en route"}${mode==="change"?"\nJoining (IST): "+joinValue.replace("T"," "):""}`))return;
  if(btn1)btn1.disabled=true;if(btn2)btn2.disabled=true;
  try{
-  const [ar,dr]=await Promise.all([S.from(T.assignments).select("id,truck_id,driver_id,status,assigned_from,assigned_until,assigned_at,unassigned_at"),S.from(T.drivers).select("id,name,status")]);
+  const [ar,dr]=await Promise.all([S.from(T.assignments).select("id,truck_id,driver_id,status,assigned_from,assigned_until,assigned_at,unassigned_at,notes"),S.from(T.drivers).select("id,name,status")]);
   if(ar.error)throw ar.error;if(dr.error)throw dr.error;
   const active=(ar.data||[]).filter(a=>clean(a.status).toLowerCase()==="active");
   const old=active.filter(a=>String(a.truck_id)===String(truckId));
-  if(old.length!==1)throw new Error("Expected exactly one active assignment on this truck. No changes made.");
-  if(old[0].assigned_at&&new Date(old[0].assigned_at).getTime()>new Date(when.iso).getTime())throw new Error("Removal time is before assignment time.");
+  if(old.length!==1||String(old[0].id)!==$("etDriverActionModal").dataset.assignmentId)throw new Error("Expected exactly one active assignment on this truck. No changes made.");
+  if(Date.parse(old[0].assigned_at||old[0].assigned_from+"T00:00:00+05:30")>Date.parse(when.iso))throw new Error("Removal time is before assignment time.");
   let next=null;
   if(mode==="change"){
    next=(dr.data||[]).find(d=>String(d.id)===String(newId));
    if(!next||clean(next.status).toLowerCase()!=="active")throw new Error("New driver is not Active in Driver Master.");
    if(active.some(a=>String(a.driver_id)===String(newId)))throw new Error("New driver is already assigned to another truck.");
   }
-  const closed=await S.from(T.assignments).update({status:"Inactive",assigned_until:when.date,unassigned_at:when.iso}).eq("id",old[0].id).eq("status","Active").select("id");
+  const exitNotes=putNote(putNote(old[0].notes,"DRIVER_EXIT_REASON",reason),"DRIVER_EXIT_REMARK",encodeURIComponent(remark));
+  const closed=await S.from(T.assignments).update({status:"Inactive",assigned_until:when.date,unassigned_at:when.iso,notes:exitNotes}).eq("id",old[0].id).eq("status","Active").select("id");
   if(closed.error)throw closed.error;
   if((closed.data||[]).length!==1)throw new Error("Assignment changed during save. Refresh before retrying.");
   if(next){
-   const ins=await S.from(T.assignments).insert({truck_id:truckId,driver_id:newId,assigned_from:when.date,assigned_at:when.iso,assigned_until:null,unassigned_at:null,status:"Active",notes:null}).select("id");
+   const ins=await S.from(T.assignments).insert({truck_id:truckId,driver_id:newId,assigned_from:joinValue.slice(0,10),assigned_at:join.toISOString(),assigned_until:null,unassigned_at:null,status:"Active",notes:null}).select("id");
    if(ins.error){
     // Compensate if new assignment fails. Report any rollback failure explicitly.
-    const rb=await S.from(T.assignments).update({status:"Active",assigned_until:old[0].assigned_until,unassigned_at:old[0].unassigned_at}).eq("id",old[0].id).eq("status","Inactive").select("id");
+    const rb=await S.from(T.assignments).update({status:"Active",assigned_until:old[0].assigned_until,unassigned_at:old[0].unassigned_at,notes:old[0].notes}).eq("id",old[0].id).eq("status","Inactive").select("id");
     if(rb.error||(rb.data||[]).length!==1)throw new Error("New assignment failed and old assignment could not be restored. Check Driver Master immediately: "+ins.error.message);
     throw new Error("New assignment failed; previous assignment restored: "+ins.error.message);
    }
@@ -5532,7 +5547,7 @@ function lrFileDialog(ds,share){
  make.click();
 }
 
-window.EktaTracking={openLR,openTripTrackingHistory,shareSingleTruckLocation,copySingleTruckLocation,openSingleTruckLocation,closeSingleTruckLocation,openFastagDriverAction,mapTripAction,openDriverRequestsForTruck,rejectDriverRequest,toggleSecondDestination,copyCurrentDriverDetails,programPartyKeydown,undoTripStage,saveEmptyFrom,marketFinalView,openMarketEwayEdit,openMarketVehicles,closeMarketVehicles,marketTab,sendStatusNotification,openDriverAction,saveDriverAction,previewNewDriver,toggleNewDriverForm,createDriverForChange,openAssignDriver,quickDriverPhoneChanged,saveQuickDriverAssignment,startTruckBreakdown,startBreakdown,resolveBreakdown,openPendingProgram,savePendingProgram,toggleAIProgramEdit,toggleAIProgramRow,editAIProgramRow,openTripBilling,suggestBillingParty,saveTripBilling,init:()=>{},render,refresh,toggleHeaderPanel,previewLocationImport,saveLocationImport,previewAIUpload,prepareProgramUpload,confirmAIPrograms,prepareEwayUpload,approveDriverRequest,openDriverProgramRequest,rejectDriverProgramRequest,setStatusFilter,resetFilters,shiftDate,setToday,viewAllTracking,openProgram,openProgramForTruck,editProgramStageDate,openQuickProgram,closeQuickProgram,continueQuickProgram,searchQuickProgramParty,saveProgram,openTripAction,quickNextStage,confirmLoading,confirmLR,confirmReporting,confirmUnloading,openTruck,cancelProgram,selectTruck,rowKey,openEwayRecords,clearEwayFilters,openEwaySmartEntry,readEwayPastedText,saveEwayRecord,openHistoryRecords,renderHistoryRecords,openFinalReport,closeFinal,renderFinal,finalAll,finalDateChanged,saveDetentionCharge,finalShift,finalToday,sendSelectedDateToPOD,exportTracking,exportFinal,closeModal,closeTracking,refreshMap,openSelectedInGoogleMaps,openFleetMap,closeFleetMap,refreshFleetMap,openFastagMap,closeFastagMap,refreshFastagMap,toggleFastagFullScreen,renderFastagVehicleList,setFastagListFilter,applyFastagMapFilter,selectFastagVehicle,closeFastagVehicleCard,showAllFastagVehicles,setFastagHistoryRange,applyFastagCustomHistory,focusFastagVisit,openSelectedMapFullScreen,closeSelectedMapFullScreen,setFleetFilter,renderFleetVehicleList,closeFleetVehicleCard,selectFleetVehicle,focusFleetRoute,setFleetHistoryRange,applyFleetCustomHistory,showAllFleetVehicles,fleetViewRoad,fleetViewStreet,fleetViewSatellite,closeEwayPage,refreshEwayPage,ewayToday,renderEwayPage,toggleEwayMenu,openEwayTripDetails,openEwayEdit,addEwayBillRow,removeEwayBillRow,toggleEwayBills,tryEwayAIRead,openEwayDocument,openManualLocation,showLocationSuggestions,chooseLocationSuggestion,saveManualLocation,openFinalView,openFinalEdit,saveInlineFinalEdit,cancelInlineFinalEdit,refreshInlineFinalDerived,openQuickParty,saveQuickParty,scrollActivePage,quickPartyAutoZone};
+window.EktaTracking={setDriverActionMode,openLR,openTripTrackingHistory,shareSingleTruckLocation,copySingleTruckLocation,openSingleTruckLocation,closeSingleTruckLocation,openFastagDriverAction,mapTripAction,openDriverRequestsForTruck,rejectDriverRequest,toggleSecondDestination,copyCurrentDriverDetails,programPartyKeydown,undoTripStage,saveEmptyFrom,marketFinalView,openMarketEwayEdit,openMarketVehicles,closeMarketVehicles,marketTab,sendStatusNotification,openDriverAction,saveDriverAction,previewNewDriver,toggleNewDriverForm,createDriverForChange,openAssignDriver,quickDriverPhoneChanged,saveQuickDriverAssignment,startTruckBreakdown,startBreakdown,resolveBreakdown,openPendingProgram,savePendingProgram,toggleAIProgramEdit,toggleAIProgramRow,editAIProgramRow,openTripBilling,suggestBillingParty,saveTripBilling,init:()=>{},render,refresh,toggleHeaderPanel,previewLocationImport,saveLocationImport,previewAIUpload,prepareProgramUpload,confirmAIPrograms,prepareEwayUpload,approveDriverRequest,openDriverProgramRequest,rejectDriverProgramRequest,setStatusFilter,resetFilters,shiftDate,setToday,viewAllTracking,openProgram,openProgramForTruck,editProgramStageDate,openQuickProgram,closeQuickProgram,continueQuickProgram,searchQuickProgramParty,saveProgram,openTripAction,quickNextStage,confirmLoading,confirmLR,confirmReporting,confirmUnloading,openTruck,cancelProgram,selectTruck,rowKey,openEwayRecords,clearEwayFilters,openEwaySmartEntry,readEwayPastedText,saveEwayRecord,openHistoryRecords,renderHistoryRecords,openFinalReport,closeFinal,renderFinal,finalAll,finalDateChanged,saveDetentionCharge,finalShift,finalToday,sendSelectedDateToPOD,exportTracking,exportFinal,closeModal,closeTracking,refreshMap,openSelectedInGoogleMaps,openFleetMap,closeFleetMap,refreshFleetMap,openFastagMap,closeFastagMap,refreshFastagMap,toggleFastagFullScreen,renderFastagVehicleList,setFastagListFilter,applyFastagMapFilter,selectFastagVehicle,closeFastagVehicleCard,showAllFastagVehicles,setFastagHistoryRange,applyFastagCustomHistory,focusFastagVisit,openSelectedMapFullScreen,closeSelectedMapFullScreen,setFleetFilter,renderFleetVehicleList,closeFleetVehicleCard,selectFleetVehicle,focusFleetRoute,setFleetHistoryRange,applyFleetCustomHistory,showAllFleetVehicles,fleetViewRoad,fleetViewStreet,fleetViewSatellite,closeEwayPage,refreshEwayPage,ewayToday,renderEwayPage,toggleEwayMenu,openEwayTripDetails,openEwayEdit,addEwayBillRow,removeEwayBillRow,toggleEwayBills,tryEwayAIRead,openEwayDocument,openManualLocation,showLocationSuggestions,chooseLocationSuggestion,saveManualLocation,openFinalView,openFinalEdit,saveInlineFinalEdit,cancelInlineFinalEdit,refreshInlineFinalDerived,openQuickParty,saveQuickParty,scrollActivePage,quickPartyAutoZone};
 
 
 /* Fleet document expiry popup — read-only, isolated integration. */
