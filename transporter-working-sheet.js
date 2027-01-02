@@ -29,7 +29,8 @@
  }
  let historyCategory='PARTY_ADVANCE', workFilter='all';
  function pendingFor(t){return calculations(t,{...t.transporter_working,...drafts.get(String(t.id))})[receiptCategory==='PARTY_ADVANCE'?'pendingAdvance':'pendingBalance'];}
- function matchesWork(t){return workFilter==='all'||(workFilter==='received'?received(t,receiptCategory)>0:pendingFor(t)>0);}
+ function pendingContribution(t){const v=pendingFor(t)??0;return receiptCategory==='PARTY_ADVANCE'?v:Math.max(0,v);}
+ function matchesWork(t){return workFilter==='all'||(workFilter==='received'?received(t,receiptCategory)>0:(receiptCategory==='PARTY_ADVANCE'?(pendingFor(t)??0)!==0:pendingFor(t)>0));}
  function searchTrips(){return trips.filter(t=>{const p=parties.find(p=>String(p.id)===String(t.party_id)),truck=trucks.find(x=>String(x.id)===String(t.truck_id));return p&&/^\d{4}-\d{2}-\d{2}$/.test(date(t.loading_date))&&(daily?dailyScope(t):String(t.party_id)===ledgerParty)&&(!q||text([p.party_code,p.name,p.city,truck?.truck_number,t.trip_number,t.lr_number,t.program_date,t.loading_point,t.destination].join(' ')).includes(text(q)));});}
  function renderLedger(){
   if(!loaded)return;
@@ -158,7 +159,7 @@
   if(workScroll){workScroll.scrollLeft=scrollLeft;workScroll.scrollTop=scrollTop;}
   $('freightTotal').textContent=money(scope.reduce((s,t)=>note(t.notes,'FREIGHT_ENTERED_AT_PROGRAM')==='NO'?s:s+(amount(t.freight_amount??t.revenue)||0),0));
   $('pendingAdvanceTotal').textContent=money(scope.reduce((s,t)=>s+received(t,receiptCategory),0));
-  $('pendingBalanceTotal').textContent=money(scope.reduce((s,t)=>s+Math.max(0,pendingFor(t)??0),0)); $('pendingLabel').textContent=advance?'Live Pending Advance':'Live Pending Balance';
+  $('pendingBalanceTotal').textContent=money(scope.reduce((s,t)=>s+pendingContribution(t),0)); $('pendingLabel').textContent=advance?'Live Pending Advance':'Live Pending Balance';
   $('linkedLabel').textContent=advance?'Linked Advance Received':'Linked Balance Received';
   $('notice').style.display='none';
  }
@@ -195,7 +196,7 @@ function freightHistoryContent(rows){const wrap=document.createElement('div');fo
  function updateRow(row,t,w){if(w.advance_payable!=null&&(tripFreight(t)==null||w.advance_payable>tripFreight(t)))throw Error("Invalid Advance Payable");const c=calculations(t,w);for(const el of row.querySelectorAll('[data-calc]')){el.textContent=displayCalc(el.dataset.calc,c[el.dataset.calc]);el.dataset.state=calcState(el.dataset.calc,c[el.dataset.calc]);}}
  function dailyGroupSummary(){if(!daily)return;for(const row of $('rows').querySelectorAll('[data-group]')){const [d,id]=row.dataset.group.split('|');const ts=searchTrips().filter(t=>date(t.loading_date)===d&&String(t.party_id)===id&&matchesWork(t));const cs=ts.map(t=>calculations(t,{...t.transporter_working,...drafts.get(String(t.id))}));const pending=k=>money(cs.reduce((a,c)=>a+(c[k]??0),0))+(cs.some(c=>c[k]==null)?' + uncalculated':'');const rs=receipts.filter(r=>String(r.party_id)===id);const receiptSummary=k=>{const rr=rs.filter(r=>r.category===k);return money(rr.reduce((a,r)=>a+Number(r.credit||0),0))+' / '+money(rr.reduce((a,r)=>a+Number(r.credit||0)-allocated(r),0));};row.querySelector('[data-group-summary]').textContent='Freight '+money(ts.reduce((a,t)=>a+(tripFreight(t)??0),0))+' · Pending advance '+pending('pendingAdvance')+' · Pending balance '+pending('pendingBalance')+' | Party receipts / unallocated (all dates): Advance '+receiptSummary('PARTY_ADVANCE')+' · Balance '+receiptSummary('PARTY_BALANCE');}}
  $('rows').addEventListener('click',e=>{const b=e.target.closest('[data-party-receipts]');if(!b)return;if(drafts.size||busy.size||invalid.size)return alert('Finish saving working edits first.');ledgerParty=b.dataset.partyReceipts;$('ledgerParty').textContent=parties.find(p=>String(p.id)===ledgerParty)?.name||'Transporter';openReceiptPanel(b.dataset.category);});
- function liveSummary(){dailyGroupSummary(); $('pendingBalanceTotal').textContent=money(searchTrips().reduce((s,t)=>s+Math.max(0,pendingFor(t)??0),0)); }
+ function liveSummary(){dailyGroupSummary(); $('pendingBalanceTotal').textContent=money(searchTrips().reduce((s,t)=>s+pendingContribution(t),0)); }
  function paint(row){const id=row.dataset.trip,t=trips.find(x=>String(x.id)===id);if(!t)return;const locked=hasSaved(t)&&!unlocked.has(rowKey(id));for(const el of row.querySelectorAll('[data-field]'))el.readOnly=locked;const btn=row.querySelector('.save-work');btn.textContent=states.get(id)?.startsWith('Not saved')?'Retry':unlocked.has(rowKey(id))?'Done':'Edit';btn.disabled=busy.has(id);row.querySelector('.save-status').textContent=states.get(id)|| (daily?(dailyDone(t)?'Done':'Pending'):(locked?'Saved':''));if(daily&&!unlocked.has(rowKey(id))&&!busy.has(id)&&!states.get(id)?.startsWith('Not saved'))btn.textContent='Edit';}
  function paintId(id){const row=[...$('rows').querySelectorAll('tr[data-trip]')].find(r=>r.dataset.trip===id);if(row)paint(row);if(quickRow?.dataset.trip===id&&$('quickDialog').open)quickSync();}
  function schedule(id,delay=800){clearTimeout(timers.get(id));timers.set(id,setTimeout(()=>{timers.delete(id);persist(id);},delay));}
