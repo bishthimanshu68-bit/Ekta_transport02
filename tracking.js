@@ -2772,20 +2772,42 @@ async function reverseFastagLocation(lat,lng){
  const p=offlinePoint(lat,lng);return p?{place:'Near '+p.name+' (approx.)',district:'—',state:'—',label:'Near '+p.name+' (approx.)'}:{place:'Location unavailable',district:'—',state:'—',label:'Location unavailable'};
 }
 function validIndiaFastagPoint(lat,lng){return Number.isFinite(lat)&&Number.isFinite(lng)&&lat>=6&&lat<=38.5&&lng>=68&&lng<=98.5}
-function fastagAgeNotice(time){const ms=Date.parse(time);if(!Number.isFinite(ms))return "FASTag timestamp unavailable";const hours=(Date.now()-ms)/3600000;return hours>24?`Last toll crossing ${Math.floor(hours/24)} day(s) ago — not live GPS`:"FASTag toll crossing — not live GPS"}
+function fastagAgeNotice(time){const ms=Date.parse(time);if(!Number.isFinite(ms))return "FASTag timestamp unavailable";const hours=(Date.now()-ms)/3600000;return hours>24?`Last FASTag record ${Math.floor(hours/24)} day(s) ago — not live GPS`:"FASTag record — not live GPS"}
 function fastagTime(v){if(!v)return "—";const d=new Date(v);return Number.isNaN(d.getTime())?String(v):d.toLocaleString("en-IN",{day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"})}
+// FASTag feed timestamps are local IST (timestamp without time zone).
+const etFastagTimeFields=["toll_txn_date_time","request_time","txn_posted_time"];
+function etFastagEffective(row){
+ for(const key of etFastagTimeFields){const value=clean(row[key]);if(!value)continue;const time=value.replace(" ","T")+"+05:30";if(Number.isFinite(Date.parse(time)))return {...row,effective_time:time,time_source:key};}return null;
+}
+function etFastagQuery(vehicle,index,coords,tollOnly=false){
+ let q=S.from("fastag_transactions").select("id,vehicle_no,latitude,longitude,toll_plaza_name,toll_txn_date_time,request_time,txn_posted_time").eq("vehicle_no",clean(vehicle).toUpperCase());
+ if(coords)q=q.gte("latitude",6).lte("latitude",38.5).gte("longitude",68).lte("longitude",98.5);
+ if(tollOnly)q=q.eq("txn_mode","TOLLTXN");
+ for(let i=0;i<index;i++)q=q.is(etFastagTimeFields[i],null);
+ return q.not(etFastagTimeFields[index],"is",null);
+}
+async function etFastagLatest(vehicle){
+ const results=await Promise.all(etFastagTimeFields.map((key,i)=>etFastagQuery(vehicle,i,true).order(key,{ascending:false}).order("id",{ascending:false}).limit(1)));
+ for(const r of results)if(r.error)throw r.error;
+ return results.flatMap(r=>r.data||[]).map(etFastagEffective).filter(Boolean).sort((a,b)=>Date.parse(b.effective_time)-Date.parse(a.effective_time))[0]||null;
+}
+async function etFastagRangeRows(vehicle,start,end,coords=true,tollOnly=false){
+ const ist=v=>new Date(Number(v)+19800000).toISOString().slice(0,23);
+ const rows=[];
+ for(let i=0;i<etFastagTimeFields.length;i++){const key=etFastagTimeFields[i];for(let offset=0;;offset+=500){
+ const r=await etFastagQuery(vehicle,i,coords,tollOnly).gte(key,ist(start)).lte(key,ist(end)).order(key).order("id").range(offset,offset+499);
+ if(r.error)throw r.error;const batch=r.data||[];rows.push(...batch.map(etFastagEffective).filter(Boolean));if(batch.length<500)break;
+ }}return rows.sort((a,b)=>Date.parse(a.effective_time)-Date.parse(b.effective_time)||String(a.id).localeCompare(String(b.id)));
+}
+function etFastagTimeLabel(key){return key==="request_time"?"Request time":key==="txn_posted_time"?"Posted time":"Toll crossing time";}
 async function loadLatestFastagLocations(loadSequence=etLoadSequence){
  const jobs=(trucks||[]).map(async t=>{
   const vehicle=clean(t?.truck_number).toUpperCase();if(!vehicle)return null;
   try{
-   const r=await S.from("fastag_transactions")
-    .select("vehicle_no,latitude,longitude,toll_txn_date_time")
-    .eq("vehicle_no",vehicle).not("latitude","is",null).not("longitude","is",null)
-    .order("toll_txn_date_time",{ascending:false}).limit(1);
-   if(r.error)throw r.error;const x=(r.data||[])[0];if(!x)return null;
+   const x=await etFastagLatest(vehicle);if(!x)return null;
    const lat=Number(x.latitude),lng=Number(x.longitude);if(!validIndiaFastagPoint(lat,lng)){console.warn("[EKTA FASTag] Ignoring out-of-India coordinates",vehicle,lat,lng);return null;}
    const d=activeDriver(t.id),trip=activeTrip(t.id);
-   return {t,d,trip,status:statusOf(trip),lat,lng,time:x.toll_txn_date_time,geo:null,hasLocation:true};
+   return {t,d,trip,status:statusOf(trip),lat,lng,time:x.effective_time,time_source:x.time_source,geo:null,hasLocation:true};
   }catch(e){console.warn("[EKTA TRACKING] FASTag latest location failed for",vehicle,e.message);return null}
  });
  const located=(await Promise.all(jobs)).filter(Boolean);
@@ -2836,43 +2858,7 @@ function applyFastagCustomHistory(){
 async function loadFastagHistory(vehicle){
  try{
   const {start,end}=fastagWindow();
-  const all=[];let from=0;const pageSize=750;
-  while(from<15000){
-   const res=await S.from("fastag_transactions").select("vehicle_no,latitude,longitude,toll_txn_date_time")
-    .eq("vehicle_no",clean(vehicle).toUpperCase()).not("latitude","is",null).not("longitude","is",null)
-    .gte("toll_txn_date_time",start.toISOString()).lte("toll_txn_date_time",end.toISOString())
-    .order("toll_txn_date_time",{ascending:true}).range(from,from+pageSize-1);
-   if(res.error)throw res.error;
-   const batch=res.data||[];all.push(...batch);if(batch.length<pageSize)break;from+=pageSize;
-  }
-  // Some FASTag feeds store toll_txn_date_time as a timezone-less SQL
-  // timestamp. A server-side ISO/UTC comparison can then return zero rows
-  // even when the vehicle has crossings in the selected local date range.
-  // Only when that happens, retrieve its recent records without a date filter
-  // and apply the selected range in the browser. Never show older crossings
-  // outside the selected range as though they were inside it.
-  if(!all.length){
-   const fallback=[];let offset=0;const limit=750;
-   while(offset<15000){
-    const r=await S.from("fastag_transactions")
-     .select("vehicle_no,latitude,longitude,toll_txn_date_time")
-     .eq("vehicle_no",clean(vehicle).toUpperCase())
-     .not("latitude","is",null).not("longitude","is",null)
-     .order("toll_txn_date_time",{ascending:false})
-     .range(offset,offset+limit-1);
-    if(r.error)throw r.error;
-    const batch=r.data||[];fallback.push(...batch);
-    if(batch.length<limit)break;
-    offset+=limit;
-   }
-   const startMs=start.getTime(),endMs=end.getTime();
-   for(const x of fallback){
-    const timeMs=new Date(x.toll_txn_date_time).getTime();
-    if(Number.isFinite(timeMs)&&timeMs>=startMs&&timeMs<=endMs)all.push(x);
-   }
-   all.sort((a,b)=>new Date(a.toll_txn_date_time)-new Date(b.toll_txn_date_time));
-   if(all.length)console.info("[EKTA FASTag] History recovered using local date filtering for",vehicle);
-  }
+  const all=await etFastagRangeRows(vehicle,start,end);
   const rows=all.map(x=>({...x,lat:Number(x.latitude),lng:Number(x.longitude)}))
    .filter(x=>Number.isFinite(x.lat)&&Number.isFinite(x.lng)&&!(x.lat===0&&x.lng===0));
   // Reverse geocode only distinct places, with bounded concurrency to avoid quota bursts.
@@ -2885,7 +2871,7 @@ async function loadFastagHistory(vehicle){
 }
 function clearFastagHistory(){etFastagRoadLines.forEach(x=>x.setMap(null));etFastagRoadLines=[];etFastagHistoryMarkers.forEach(m=>m.setMap(null));etFastagHistoryMarkers=[];if(etFastagHistoryLine){etFastagHistoryLine.setMap(null);etFastagHistoryLine=null}if(etFastagDirectionsRenderer){etFastagDirectionsRenderer.setMap(null);etFastagDirectionsRenderer=null}}
 function clearFastagMapObjects(){clearFastagHistory();if(etFastagClusterer){etFastagClusterer.clearMarkers();etFastagClusterer=null}etFastagMarkers.forEach(m=>m.setMap(null));etFastagMarkers=[];if(etFastagInfo){etFastagInfo.close();etFastagInfo=null}}
-function fastagLocationHtml(r){const g=r.geo||{};return `<b>${esc(g.place||"—")}</b><br><span>${esc(g.district||"—")}, ${esc(g.state||"—")}</span><br><span class="muted">${r.hasLocation?esc(fastagTime(r.time)):"FASTag coordinates unavailable — not plotted"}</span>`}
+function fastagLocationHtml(r){const g=r.geo||{};return `<b>${esc(g.place||"—")}</b><br><span>${esc(g.district||"—")}, ${esc(g.state||"—")}</span><br><span class="muted">${r.hasLocation?esc(fastagTime(r.time)+(r.time_source?" ("+etFastagTimeLabel(r.time_source)+")":"")):"FASTag coordinates unavailable — not plotted"}</span>`}
 function fastagInfoHtml(r){return `<div class="et-map-info"><b>${esc(r.t?.truck_number||"Truck")}</b> • ${esc(r.status||"—")}<br><span>Driver: ${esc(r.d?.name||"—")}</span><br><span>Phone: ${esc(r.d?.phone||"—")}</span><br><span>FASTag Last Location:</span><br>${fastagLocationHtml(r)}</div>`}
 /* Keep driver forms in the FASTag right panel, including browser fullscreen.
    Reparent only their DOM nodes; existing save/validation/history remain unchanged.
@@ -2928,8 +2914,8 @@ function openFastagDriverAction(truckId,action){
 }
 function showFastagCard(r,history=[]){
  const c=$("etFastagMapCard");if(!c)return;
- const list=history.map((x,i)=>`<button class="et-fastag-visit" onclick="window.EktaTracking.focusFastagVisit(${i})"><span class="et-fastag-visit-num">${i+1}</span><span><b>${esc(x.geo?.place||x.geo?.district||"Toll location")}</b><small>${esc(fastagTime(x.toll_txn_date_time))}</small></span></button>`).join("");
- c.innerHTML=`<div class="et-fleet-card-top"><b>🚚 ${esc(r.t?.truck_number||"—")}</b><button class="et-fleet-card-x" onclick="window.EktaTracking.closeFastagVehicleCard()">×</button></div><div class="et-fleet-card-grid"><div>Status<b>${esc(r.status||"—")}</b></div><div>Driver<b>${esc(r.d?.name||"—")}</b></div><div>Phone<b>${esc(r.d?.phone||"—")}</b></div><div>FASTag Last Location<b>${esc(r.geo?.place||"—")}</b><span>${esc(r.geo?.district||"—")}, ${esc(r.geo?.state||"—")}</span></div></div>${mapStageButtons(r.t.id)}${fastagDriverActions(r)}<div class="muted" style="font-size:11px;margin:8px 0" title="Coordinates: ${esc(r.lat)}, ${esc(r.lng)}">${esc(fastagAgeNotice(r.time))} • ${esc(fastagTime(r.time))}</div><div class="et-fastag-timeline"><b>${history.length} toll crossing${history.length===1?"":"s"} • chronological order</b>${list||'<div class="muted" style="padding:10px">No toll crossing in this date range.</div>'}</div>`;
+ const list=history.map((x,i)=>`<button class="et-fastag-visit" onclick="window.EktaTracking.focusFastagVisit(${i})"><span class="et-fastag-visit-num">${i+1}</span><span><b>${esc(x.geo?.place||x.geo?.district||"Toll location")}</b><small>${esc(fastagTime(x.effective_time)+" ("+etFastagTimeLabel(x.time_source)+")")}</small></span></button>`).join("");
+ c.innerHTML=`<div class="et-fleet-card-top"><b>🚚 ${esc(r.t?.truck_number||"—")}</b><button class="et-fleet-card-x" onclick="window.EktaTracking.closeFastagVehicleCard()">×</button></div><div class="et-fleet-card-grid"><div>Status<b>${esc(r.status||"—")}</b></div><div>Driver<b>${esc(r.d?.name||"—")}</b></div><div>Phone<b>${esc(r.d?.phone||"—")}</b></div><div>FASTag Last Location<b>${esc(r.geo?.place||"—")}</b><span>${esc(r.geo?.district||"—")}, ${esc(r.geo?.state||"—")}</span></div></div>${mapStageButtons(r.t.id)}${fastagDriverActions(r)}<div class="muted" style="font-size:11px;margin:8px 0" title="Coordinates: ${esc(r.lat)}, ${esc(r.lng)}">${esc(fastagAgeNotice(r.time))} • ${esc(fastagTime(r.time)+(r.time_source?" ("+etFastagTimeLabel(r.time_source)+")":""))}</div><div class="et-fastag-timeline"><b>${history.length} toll crossing${history.length===1?"":"s"} • chronological order</b>${list||'<div class="muted" style="padding:10px">No toll crossing in this date range.</div>'}</div>`;
  c.classList.add("show");
 }
 let etFastagVisibleHistory=[];
@@ -2937,7 +2923,7 @@ function focusFastagVisit(index){
  const x=etFastagVisibleHistory[index];if(!x||!etFastagMap)return;
  const m=etFastagHistoryMarkers.find(m=>m.__visits?.includes(index));
  etFastagMap.panTo(m?.getPosition()||{lat:x.lat,lng:x.lng});if((etFastagMap.getZoom()||5)>8)etFastagMap.setZoom(8);
- if(m){if(etFastagInfo)etFastagInfo.close();etFastagInfo=new google.maps.InfoWindow({content:`<b>Visit ${index+1}</b><br>${esc(x.geo?.place||"Toll crossing")}<br>${esc(fastagTime(x.toll_txn_date_time))}`});etFastagInfo.open({map:etFastagMap,anchor:m})}
+ if(m){if(etFastagInfo)etFastagInfo.close();etFastagInfo=new google.maps.InfoWindow({content:`<b>Visit ${index+1}</b><br>${esc(x.geo?.place||"Toll crossing")}<br>${esc(fastagTime(x.effective_time)+" ("+etFastagTimeLabel(x.time_source)+")")}`});etFastagInfo.open({map:etFastagMap,anchor:m})}
 }
 
 /* FASTag road geometry is requested through an authenticated Supabase Edge Function.
@@ -3034,7 +3020,7 @@ function renderFastagVehicleList(){
  }
  const rows=fastagFilteredRows();
  if($("etFastagCount")){const missing=rows.filter(r=>!r.hasLocation).length;$("etFastagCount").textContent=`${rows.length} vehicles • ${rows.length-missing} on map${missing?` • ${missing} without FASTag coordinates`:""}`;}
- box.innerHTML=rows.length?rows.map(r=>`<div class="et-fleet-row" style="grid-template-columns:.90fr .62fr .76fr .80fr 1.35fr 1.25fr" onclick="${r.hasLocation?`window.EktaTracking.selectFastagVehicle('${esc(r.t.id)}')`:``}"><div class="et-fleet-veh">🚚 ${esc(r.t.truck_number||"—")}</div><div><span class="et-fleet-pill ${esc(etMapStatus(r))}">${!r.d?"NO DRIVER":esc(r.status)}</span></div><div class="et-fleet-cell">${esc(r.d?.name||"—")}</div><div class="et-fleet-cell">${esc(r.d?.phone||"—")}</div><div class="et-fleet-cell"><b>${esc(r.geo?.place||"—")}</b><br><span>${esc(r.geo?.district||"—")}, ${esc(r.geo?.state||"—")}</span><br><span class="muted">${esc(fastagTime(r.time))}</span></div><div class="et-fleet-cell">${r.trip?`<b>${esc(r.trip.loading_point||r.trip.from_location||"—")}</b><br><span style="color:#718096">↓</span><br><b>${esc(r.trip.destination||r.trip.to_location||"—")}</b>`:`<span class="muted">No Active Trip</span>`}</div></div>`).join(""):`<div class="et-fleet-empty">No vehicles match this filter.</div>`;
+ box.innerHTML=rows.length?rows.map(r=>`<div class="et-fleet-row" style="grid-template-columns:.90fr .62fr .76fr .80fr 1.35fr 1.25fr" onclick="${r.hasLocation?`window.EktaTracking.selectFastagVehicle('${esc(r.t.id)}')`:``}"><div class="et-fleet-veh">🚚 ${esc(r.t.truck_number||"—")}</div><div><span class="et-fleet-pill ${esc(etMapStatus(r))}">${!r.d?"NO DRIVER":esc(r.status)}</span></div><div class="et-fleet-cell">${esc(r.d?.name||"—")}</div><div class="et-fleet-cell">${esc(r.d?.phone||"—")}</div><div class="et-fleet-cell"><b>${esc(r.geo?.place||"—")}</b><br><span>${esc(r.geo?.district||"—")}, ${esc(r.geo?.state||"—")}</span><br><span class="muted">${esc(fastagTime(r.time)+(r.time_source?" ("+etFastagTimeLabel(r.time_source)+")":""))}</span></div><div class="et-fleet-cell">${r.trip?`<b>${esc(r.trip.loading_point||r.trip.from_location||"—")}</b><br><span style="color:#718096">↓</span><br><b>${esc(r.trip.destination||r.trip.to_location||"—")}</b>`:`<span class="muted">No Active Trip</span>`}</div></div>`).join(""):`<div class="et-fleet-empty">No vehicles match this filter.</div>`;
 }
 /* FASTag visit pins: show EACH crossing number, even repeated tolls. The little
    connector points back to the actual toll; road routes use ORIGINAL coordinates. */
@@ -3078,7 +3064,7 @@ async function drawFastagHistory(r,history,token){
    const marker=new google.maps.Marker({position:pos,map:etFastagMap,
     icon:{path:google.maps.SymbolPath.CIRCLE,scale:14,fillColor:isLast?'#0f766e':'#2563eb',fillOpacity:1,strokeColor:'#fff',strokeWeight:2.5},
     label:{text:String(i+1),color:'#fff',fontSize:'11px',fontWeight:'800'},
-    zIndex:300+i,title:`Visit ${i+1} • ${fastagTime(x.toll_txn_date_time)}`});
+    zIndex:300+i,title:`Visit ${i+1} • ${fastagTime(x.effective_time)+" ("+etFastagTimeLabel(x.time_source)+")"}`});
    marker.__visits=[i];marker.addListener('click',()=>focusFastagVisit(i));
    etFastagHistoryMarkers.push(marker);
   }
@@ -5368,12 +5354,8 @@ async function openSingleTruckLocation(truckId,source){
    const cached=(etFastagRows||[]).find(r=>String(r.t?.id)===String(t.id)&&r.hasLocation&&validIndiaFastagPoint(Number(r.lat),Number(r.lng)));
    if(cached)point={lat:Number(cached.lat),lng:Number(cached.lng),time:cached.time,location:clean(cached.geo?.label||cached.geo?.place)};
    else{
-    const {data,error}=await S.from("fastag_transactions").select("latitude,longitude,toll_txn_date_time")
-     .eq("vehicle_no",vehicle).not("latitude","is",null).not("longitude","is",null)
-     .order("toll_txn_date_time",{ascending:false}).limit(1);
-    if(error)throw error;
-    const x=(data||[])[0];
-    if(x&&validIndiaFastagPoint(Number(x.latitude),Number(x.longitude)))point={lat:Number(x.latitude),lng:Number(x.longitude),time:x.toll_txn_date_time,location:""};
+    const x=await etFastagLatest(vehicle);
+    if(x)point={lat:Number(x.latitude),lng:Number(x.longitude),time:x.effective_time,location:etFastagTimeLabel(x.time_source)};
    }
   }
   if(request!==etSingleTruckRequest)return;
@@ -5414,7 +5396,7 @@ function openTripTrackingHistory(){
  if(start===null||(end===null&&(/completed/i.test(t.trip_status||'')||t.unloading_date))){const r=await S.from(T.driverRequests).select('requested_status,requested_at,created_at').eq('trip_id',t.id).eq('request_status','APPROVED').order('requested_at',{ascending:false});if(r.error)throw r.error;for(const a of r.data||[]){const n=stamp(a.requested_at||a.created_at);if(a.requested_status==='RUNNING'&&start===null)start=n;if(a.requested_status==='EMPTY'&&end===null)end=n;}}
  if(start===null)throw Error('Exact RUNNING timestamp unavailable; history not guessed.');if(end===null){if(t.unloading_date||/completed/i.test(t.trip_status||''))throw Error('Exact EMPTY timestamp unavailable; history not guessed.');if(!/in transit|delivered/i.test(t.trip_status||'')&&!/RUNNING|REPORTING/i.test(t.tracking_status||''))throw Error('Trip is not RUNNING or REPORTING.');end=Date.now();}if(end<start)throw Error('Invalid trip timestamps.');
  let headers=['Sr. No.','Date','Time',kind==='fastag'?'Toll Plaza Name':'Location'],rows=[];
- if(kind==='fastag'){for(let offset=0;;offset+=500){const r=await S.from('fastag_transactions').select('id,toll_txn_date_time,toll_plaza_name').eq('vehicle_no',vehicle).eq('txn_mode','TOLLTXN').gte('toll_txn_date_time',ist(start)).lte('toll_txn_date_time',ist(end)).order('toll_txn_date_time').order('id').range(offset,offset+499);if(token!==seq)return;if(r.error)throw r.error;for(const a of r.data||[]){const n=Date.parse(a.toll_txn_date_time.replace(' ','T')+'+05:30');rows.push([rows.length+1,date(n),time(n),a.toll_plaza_name||'Not Available']);}if((r.data||[]).length<500)break;}}
+ if(kind==='fastag'){headers.push('Time Source');const records=await etFastagRangeRows(vehicle,start,end,false,true);if(token!==seq)return;for(const a of records){const n=Date.parse(a.effective_time);rows.push([rows.length+1,date(n),time(n),a.toll_plaza_name||'Not Available',etFastagTimeLabel(a.time_source)]);}}
  else{for(let day=Date.parse(ist(start).slice(0,10)+'T00:00:00+05:30');day<=end;day+=86400000){for(const h of [6,12,20]){const target=day+h*3600000;if(target<start||target>end)continue;const r=await S.from(T.gps).select('recorded_at,latitude,longitude').eq('vehicle_number',vehicle).gte('recorded_at',new Date(Math.max(day,start)).toISOString()).lte('recorded_at',new Date(target).toISOString()).order('recorded_at',{ascending:false}).order('id',{ascending:false}).limit(1);if(token!==seq)return;if(r.error)throw r.error;const a=r.data?.[0];let place='Not Available';if(a&&a.latitude!=null&&a.longitude!=null)place=await reverseGeocodeGPS(a.latitude,a.longitude)||'Location name unavailable';if(token!==seq)return;rows.push([rows.length+1,date(target),a?time(stamp(a.recorded_at)):time(target),place]);}}}
  if(token!==seq)return;
  const pa=party(t.party_id),d=driver(t.driver_id);const dt=n=>date(n)+' '+time(n);const stage=(key,fallback)=>{const n=stamp(etStageStamp(t.notes,key));return n!==null?dt(n):fallback?String(fallback).slice(0,10).split('-').reverse().join('-')+' (date only)':'Not Available';};
